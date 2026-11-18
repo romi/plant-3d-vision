@@ -38,6 +38,8 @@ from plant3dvision.filenames import COLMAP_KEYPOINTS_ID
 from plant3dvision.filenames import COLMAP_MATCHES_ID
 from plant3dvision.filenames import COLMAP_POINTS_ID
 from plant3dvision.filenames import COLMAP_SPARSE_ID
+from plant3dvision.plots3d import plot_sparse_pointcloud
+from plant3dvision.plots3d import points_and_colors_from_points_dict
 from plant3dvision.utils import angular_distance
 from plant3dvision.utils import mad_outlier
 from plant3dvision.utils import mad_threshold
@@ -973,6 +975,18 @@ class Colmap(RomiTask):
     def requires(self):
         return {"images": self.upstream_task()}
 
+    def _plot_sparse_pointcloud(self, points: dict, images: dict) -> None:
+        """Save a 3D scatter figure of the sparse point cloud, with camera poses overlaid."""
+        if not points:
+            logger.warning("Empty sparse point cloud, skipping point-cloud figure.")
+            return
+        points3d, colors = points_and_colors_from_points_dict(points)
+        outfile: File = self.output_file(file_id="sparse_pointcloud_fig", create=True)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = os.path.join(tmp_dir, "sparse_pointcloud_fig.png")
+            plot_sparse_pointcloud(points3d, colors, images=images, save_path=path)
+            outfile.import_file(path)
+
     def run(self):
         """Execute the COLMAP reconstruction pipeline with a specified configuration.
 
@@ -1101,6 +1115,8 @@ class Colmap(RomiTask):
         # - Save sparse reconstruction if not empty:
         outfile = self.output_file(COLMAP_SPARSE_ID, create=True)
         io.write_point_cloud(outfile, sparse)
+        # - Save a 3D scatter figure of the sparse point cloud (with camera poses):
+        self._plot_sparse_pointcloud(points, images)
         # - Save dense reconstruction if not empty:
         if dense is not None:
             outfile = self.output_file(COLMAP_DENSE_ID, create=True)
