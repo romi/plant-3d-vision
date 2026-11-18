@@ -344,3 +344,103 @@ def plot_pointcloud_with_clusters(
     set_equal_limits(ax, points, center=(0, 0, 0), factor=0.6)
     _save_or_show(fig, save_path)
     return fig
+
+
+def plot_cameras(ax, images: dict, scale: float, up_scale: float = 0.4) -> np.ndarray:
+    """Draw one arrow (view direction), one up-tick and one centre dot per camera.
+
+    COLMAP's camera frame is x-right, y-down, z-forward, so the view direction is
+    ``R[2, :]`` and the up direction is ``-R[1, :]``.
+
+    Parameters
+    ----------
+    ax : mpl_toolkits.mplot3d.Axes3D
+        The 3D axes to draw on.
+    images : dict
+        COLMAP images dictionary; each value must hold ``rotmat`` and ``tvec``.
+    scale : float
+        Length of the view-direction arrow.
+    up_scale : float, optional
+        Length of the up-tick as a fraction of ``scale``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Camera centres, array of shape ``(n, 3)``.
+    """
+    centres = []
+    for im in images.values():
+        rotmat = np.asarray(im["rotmat"], dtype=float)
+        centre = -rotmat.T @ np.asarray(im["tvec"], dtype=float)
+        centres.append(centre)
+        forward = rotmat[2, :] * scale
+        up = -rotmat[1, :] * scale * up_scale
+        ax.quiver(
+            centre[0], centre[1], centre[2],
+            forward[0], forward[1], forward[2],
+            color="k", linewidth=1.2, arrow_length_ratio=0.3,
+        )
+        ax.plot(
+            [centre[0], centre[0] + up[0]],
+            [centre[1], centre[1] + up[1]],
+            [centre[2], centre[2] + up[2]],
+            color="k", linewidth=0.6,
+        )
+        ax.scatter(centre[0], centre[1], centre[2], c="k", s=8, depthshade=False)
+    return np.asarray(centres).reshape(-1, 3)
+
+
+def plot_sparse_pointcloud(
+        points: Points3D,
+        colors: Colors,
+        *,
+        images: dict | None = None,
+        camera_scale: float | None = None,
+        up_scale: float = 0.4,
+        figsize: tuple[int, int] = (10, 8),
+        elev: float = 30,
+        azim: float = 45,
+        point_size: float = 1.0,
+        title: str | None = "Sparse point cloud (COLMAP)",
+        save_path: str | None = None,
+) -> plt.Figure:
+    """3D scatter of a sparse point cloud, with an optional camera-pose overlay.
+
+    Unlike :func:`plot_pointcloud_with_bbox`, no bounding box is drawn. Axis limits
+    include the camera centres when ``images`` is given, otherwise the scanner ring
+    (outside the plant) would clip the arrows out of frame.
+
+    Parameters
+    ----------
+    points : numpy.ndarray
+        3D coordinates of the points, array of shape ``(n, 3)``.
+    colors : numpy.ndarray
+        Corresponding RGB colours (0-255), array of shape ``(n, 3)`` and dtype uint8.
+    images : dict or None, optional
+        COLMAP images dictionary; when provided, camera poses are overlaid.
+    camera_scale : float or None, optional
+        Arrow length. Defaults to ``0.1 * max point extent``.
+    up_scale : float, optional
+        Up-tick length as a fraction of ``camera_scale``.
+    figsize, elev, azim, point_size, title : optional
+        Forwarded to :func:`make_pointcloud_figure`.
+    save_path : str or None, optional
+        If provided, the figure is saved to this path.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The created figure
+    """
+    fig, ax = make_pointcloud_figure(
+        points, colors, figsize=figsize, elev=elev, azim=azim,
+        point_size=point_size, title=title,
+    )
+    extra = None
+    if images:
+        if camera_scale is None:
+            camera_scale = 0.1 * (float(np.ptp(points, axis=0).max()) or 1.0)
+        extra = plot_cameras(ax, images, camera_scale, up_scale=up_scale)
+    set_equal_limits(ax, points, extra=extra, center="auto", factor=0.5)
+    _save_or_show(fig, save_path)
+    return fig
