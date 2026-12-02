@@ -194,6 +194,16 @@ def _get_task_fileset(scan_dataset, task_name):
         If there is more than one `Fileset` object matching the task.
         This would mean that this task was run several times (with different parameters).
 
+    Examples
+    --------
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plant3dvision.compare import _get_task_fileset
+    >>> db = test_database('real_plant_analyzed', no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> fs = _get_task_fileset(scan, "Colmap")
+    >>> print(fs.id)
+    Colmap_True_null_SIMPLE_RADIAL_ffcef49fdc
     """
     # - List fileset potentially related to the task (the name of the fileset should start with the task name):
     if task_name == "IntrinsicCalibration":
@@ -208,9 +218,9 @@ def _get_task_fileset(scan_dataset, task_name):
         assert len(task_filesets) == 1
     except AssertionError:
         if len(task_filesets) == 0:
-            msg = f"There is NO occurrence of the task {task_name}!\n"
+            msg = f"There is NO occurrence of the task {task_name} in {scan_dataset.id}!"
         else:
-            msg = f"There is more than one occurrence of the task {task_name}:\n"
+            msg = f"There is more than one occurrence of the task {task_name} in {scan_dataset.id}:\n"
             msg += "  - " + "  - ".join([tfs.id for tfs in task_filesets])
         raise AssertionError(msg)
 
@@ -404,7 +414,7 @@ def compare_intrinsic_params(db, task_name, scans_list):
     return
 
 
-def estimated_pose_variability(db, task_name, scans_list):
+def estimated_pose_variability(db, task_name, scans_list, axes='xyz'):
     """Generate a figure showing the colmap poses variability to CNC pose & median pose.
 
     Parameters
@@ -417,15 +427,16 @@ def estimated_pose_variability(db, task_name, scans_list):
         List of ``Scan`` instances to compare.
 
     """
+    logger.info(f"Computing estimated {axes.upper()} pose variability...")
     from scipy.spatial.distance import euclidean
     ref_scan_name = '_'.join(scans_list[0].id.split('_')[:-1])
     # We get the CNC poses from the first scan of the list as they are replicates:
-    cnc_poses_by_image = get_cnc_poses_from_images_metadata(scans_list[0], axes='xyz')
+    cnc_poses_by_image = get_cnc_poses_from_images_metadata(scans_list[0], axes=axes)
 
     # - Get the dictionary of colmap poses (XYZ) indexed by image id by scan id:
     colmap_poses_by_scan = {}  # scan_id indexed
     for scan in scans_list:
-        colmap_poses_by_scan[scan.id] = get_camera_poses_from_images_metadata(scan, "estimated_pose")
+        colmap_poses_by_scan[scan.id] = get_camera_poses_from_images_metadata(scan, "estimated_pose", axes=axes)
 
     # Get the list of image ids:
     im_ids = list(colmap_poses_by_scan[scans_list[0].id].keys())
@@ -447,13 +458,13 @@ def estimated_pose_variability(db, task_name, scans_list):
     # - Compute the distance of estimated colmap poses from the CNC pose for each replicate and image:
     dist2cnc_pose_by_image = {}
     for im_id, colmap_poses in colmap_poses_by_image.items():
-        xyz_cnc = cnc_poses_by_image[im_id]
-        dist2cnc_pose_by_image[im_id] = [euclidean(pose, xyz_cnc) for pose in colmap_poses]
+        cnc_pose = cnc_poses_by_image[im_id]
+        dist2cnc_pose_by_image[im_id] = [euclidean(pose, cnc_pose) for pose in colmap_poses]
     # - Compute the distance of estimated colmap poses from the median pose for each replicate and image:
     dist2median_pose_by_image = {}
     for im_id, colmap_poses in colmap_poses_by_image.items():
-        xyz_median = median_pose_by_image[im_id]
-        dist2median_pose_by_image[im_id] = [euclidean(pose, xyz_median) for pose in colmap_poses]
+        median_pose = median_pose_by_image[im_id]
+        dist2median_pose_by_image[im_id] = [euclidean(pose, median_pose) for pose in colmap_poses]
 
     def _bxplt(ax, dist_dict, title):
         labels = list(dist_dict.keys())
@@ -466,14 +477,14 @@ def estimated_pose_variability(db, task_name, scans_list):
         ax.grid(linestyle='-.')
         return ax
 
-    fig, axes = plt.subplots(nrows=2, ncols=1, figsize=[12, 8])
-    axes[0] = _bxplt(axes[0], dist2cnc_pose_by_image, "Distance to CNC pose.")
-    axes[1] = _bxplt(axes[1], dist2median_pose_by_image, "Distance to median pose.")
-    plt.suptitle(f"{ref_scan_name} - {task_name} pose estimation variability (n={len(scans_list)})")
+    fig, ax = plt.subplots(nrows=2, ncols=1, figsize=[12, 8])
+    ax[0] = _bxplt(ax[0], dist2cnc_pose_by_image, f"Distance to CNC pose ({axes.upper()}).")
+    ax[1] = _bxplt(ax[1], dist2median_pose_by_image, f"Distance to median pose ({axes.upper()}).")
+    plt.suptitle(f"{ref_scan_name} - {task_name} {axes.upper()} pose estimation variability (n={len(scans_list)})")
     plt.tight_layout()
-    plt.savefig(Path(db.basedir) / f'{ref_scan_name} - {task_name}_poses_boxplot.png')
+    plt.savefig(Path(db.basedir) / f'{ref_scan_name} - {task_name}_{axes.lower()}_poses_boxplot.png')
 
-    with open(Path(db.basedir) / f'{task_name}_estimated_poses_deviation.json', 'w') as out_file:
+    with open(Path(db.basedir) / f'{task_name}_estimated_{axes.lower()}_poses_deviation.json', 'w') as out_file:
         json.dump({
             'global mean distance to cnc pose': float(np.mean(np.array(list(dist2cnc_pose_by_image.values())))),
             'global std distance to cnc pose': float(np.std(np.array(list(dist2cnc_pose_by_image.values())))),
@@ -523,9 +534,6 @@ def compare_to_cnc_poses(db, task_name, scans_list):
         logger.critical(f"Could not get CNC poses for any of the duplicated scan!")
         return
 
-    # - Get image ids:
-    image_ids = list(cnc_poses.keys())
-
     # - Get all poses estimated by COLMAP indexed by image id and by replicate id:
     camera_poses_by_scan = {}  # {scan_id: {img_id: [x, y, z, pan, tilt, roll]}}
     for scan in scans_list:
@@ -538,65 +546,75 @@ def compare_to_cnc_poses(db, task_name, scans_list):
         else:
             logger.critical(f"Nothing defined here for a task named '{task_name}'!")
 
+    # - Get image ids:
+    image_ids = list(cnc_poses.keys())
+
     # - Get the list of all colmap poses indexed by image id:
     camera_poses_by_image = {im: [] for im in image_ids}
     for scan_id, camera_poses in camera_poses_by_scan.items():
         for im_id, pose in camera_poses.items():
             camera_poses_by_image[im_id].append(pose)
 
+    logger.info("Computing the distance between the CNC 3D coordinates and those estimated by colmap in each replicate, by image.")
     # - Compute the distance between the CNC 3D coordinates and those estimated by colmap in each replicate, by image:
     dist2cnc_coords_by_image = {}
     for im_id, poses in camera_poses_by_image.items():
         xyz_cnc = cnc_poses[im_id][:3]
         dist2cnc_coords_by_image[im_id] = [euclidean([x, y, z], xyz_cnc) for x, y, z, _, _, _ in poses]
 
+    logger.info("Computing the distance between the CNC pan orientation and the one estimated by colmap in each replicate, by image.")
     # - Compute the distance between the CNC pan orientation and the one estimated by colmap in each replicate, by image:
     dist2cnc_pan_by_image = {}
     for im_id, poses in camera_poses_by_image.items():
         pan_cnc = cnc_poses[im_id][3]
-        dist2cnc_pan_by_image[im_id] = [euclidean(pan, pan_cnc) for _, _, _, pan, _, _ in poses]
+        dist2cnc_pan_by_image[im_id] = [euclidean([pan], [pan_cnc]) for _, _, _, pan, _, _ in poses]
 
-    # Compute the mean distance of estimated colmap coordinates from the CNC pose for each image:
-    mean_dist_to_cnc = {im_id: np.mean(d2cnc) for im_id, d2cnc in dist2cnc_coords_by_image.items()}
-    mean_dist_to_cnc_rep = {scan.id: np.mean([dist2cnc_coords_by_image[im_id][scan_idx] for im_id in image_ids]) for
+    logger.info("Computing the median distance of estimated colmap coordinates from the CNC pose for each image.")
+    # Compute the median distance of estimated colmap coordinates from the CNC pose for each image:
+    median_dist_to_cnc = {im_id: np.median(d2cnc) for im_id, d2cnc in dist2cnc_coords_by_image.items()}
+    median_dist_to_cnc_rep = {scan.id: np.median([dist2cnc_coords_by_image[im_id][scan_idx] for im_id in image_ids]) for
                             scan_idx, scan in enumerate(scans_list)}
 
-    # Compute the mean distance of estimated colmap pan orientation from the CNC pose for each image:
-    mean_pan_dist_to_cnc = {im_id: np.mean(d2cnc) for im_id, d2cnc in dist2cnc_pan_by_image.items()}
-    mean_pan_dist_to_cnc_rep = {scan.id: np.mean([dist2cnc_pan_by_image[im_id][scan_idx] for im_id in image_ids]) for
+    logger.info("Computing the median distance of estimated colmap pan orientation from the CNC pose for each image.")
+    # Compute the median distance of estimated colmap pan orientation from the CNC pose for each image:
+    median_pan_dist_to_cnc = {im_id: float(np.median(d2cnc)) for im_id, d2cnc in dist2cnc_pan_by_image.items()}
+    median_pan_dist_to_cnc_rep = {scan.id: float(np.median([dist2cnc_pan_by_image[im_id][scan_idx] for im_id in image_ids])) for
                                 scan_idx, scan in enumerate(scans_list)}
 
-    # Now compute mean pose per image:
-    mean_pose_by_image = {}
+    logger.info("Computing the median pose per image.")
+    # Now compute median pose per image:
+    median_pose_by_image = {}
     for im_id, pose in camera_poses_by_image.items():
-        mean_pose_by_image[im_id] = np.mean(np.array(pose), axis=0)
+        median_pose_by_image[im_id] = np.median(np.array(pose), axis=0).tolist()
 
-    # - Then compute the distance from the mean pose for each replicate:
-    dist2mean_pose_by_image = {}
-    for im_id, mean_pose in mean_pose_by_image.items():
-        dist2mean_pose_by_image[im_id] = [euclidean(camera_poses_by_scan[scan.id][im_id], mean_pose) for scan in scans_list]
+    logger.info("Computing the distance from the median pose for each replicate.")
+    # - Then compute the distance from the median pose for each replicate:
+    dist2median_pose_by_image = {}
+    for im_id, median_pose in median_pose_by_image.items():
+        dist2median_pose_by_image[im_id] = [euclidean(camera_poses_by_scan[scan.id][im_id], median_pose) for scan in scans_list]
     # Compute deviation statistics per image:
-    mean_dist = {im_id: np.mean(d2m) for im_id, d2m in dist2mean_pose_by_image.items()}
-    mean_dist_rep = {scan.id: np.mean([dist2mean_pose_by_image[im_id][scan_idx] for im_id in image_ids]) for
+    median_dist = {im_id: float(np.median(d2m)) for im_id, d2m in dist2median_pose_by_image.items()}
+    median_dist_rep = {scan.id: float(np.median([dist2median_pose_by_image[im_id][scan_idx] for im_id in image_ids])) for
                      scan_idx, scan in enumerate(scans_list)}
-    std_dist = {im_id: np.std(d2m) for im_id, d2m in dist2mean_pose_by_image.items()}
+    std_dist = {im_id: float(np.std(d2m)) for im_id, d2m in dist2median_pose_by_image.items()}
     # Compute global deviation statistics:
-    global_mean_dist = np.mean([d2m for d2m in dist2mean_pose_by_image.values()])
-    global_mean_dist_to_cnc = np.mean([d2cnc for d2cnc in dist2cnc_coords_by_image.values()])
+    global_median_dist = float(np.median([d2m for d2m in dist2median_pose_by_image.values()]))
+    global_median_dist_to_cnc = float(np.median([d2cnc for d2cnc in dist2cnc_coords_by_image.values()]))
 
+    logger.info("Saving the statistics.")
     with open(Path(db.basedir) / f'{task_name}_cnc_poses_comparison.json', 'w') as out_file:
         json.dump({
-            'estimated mean pose': mean_pose_by_image,
-            'global mean distance to CNC pose': global_mean_dist_to_cnc,
-            'replicate mean distance to CNC pose': dict_sort_by_values(mean_dist_to_cnc_rep),
-            'mean distance to CNC pose': mean_dist_to_cnc,
-            'replicate mean distance to CNC pan': dict_sort_by_values(mean_pan_dist_to_cnc_rep),
-            'mean distance to CNC pan': mean_pan_dist_to_cnc,
-            'global mean distance to mean pose': global_mean_dist,
-            'replicate mean distance to mean pose': dict_sort_by_values(mean_dist_rep),
-            'mean distance to mean pose': mean_dist,
-            'std distance to mean pose': std_dist,
-            'distance to mean pose': dist2mean_pose_by_image
+            'estimated median pose': median_pose_by_image,
+            'global median distance to CNC pose': global_median_dist_to_cnc,
+            'replicate median distance to CNC pose': dict_sort_by_values(median_dist_to_cnc_rep),
+            'median distance to CNC pose': median_dist_to_cnc,
+            'replicate median distance to CNC pan': dict_sort_by_values(median_pan_dist_to_cnc_rep),
+            'median distance to CNC pan': median_pan_dist_to_cnc,
+            'global median distance to median pose': global_median_dist,
+            'replicate median distance to median pose': dict_sort_by_values(median_dist_rep),
+            'median distance to median pose': median_dist,
+            'std distance to median pose': std_dist,
+            'distance to median pose': dist2median_pose_by_image
         }, out_file, indent=2)
 
     return
