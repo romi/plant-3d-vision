@@ -1,3 +1,4 @@
+import os
 import unittest
 from shutil import rmtree
 
@@ -41,6 +42,28 @@ class TestClean(unittest.TestCase):
         Clean(keep_task=["Colmap", "Masks"], no_confirm=True).run()
         expected = {"images", self.colmap_fs, self.masks_fs, self.undistorted_fs}
         self.assertEqual(set(self.scan.list_filesets()), expected)
+
+    def test_clean_preserves_only_newest_fileset_of_a_kept_task(self):
+        """Repeated runs of a kept task leave several filesets; only the newest survives.
+
+        Regression for a scan holding two ``Colmap`` filesets (e.g. two Colmap
+        runs) where both, or only the first, were wrongly handled. The newest
+        (most recently created) fileset must be kept and the older one removed.
+        """
+        from pathlib import Path
+        duplicate = self.colmap_fs + "_dup"
+        self.scan.create_fileset(duplicate)
+        # Touch the duplicate's directory so it is the most recently created.
+        dup_path = Path(self.scan.path()) / duplicate
+        old = dup_path.stat().st_mtime
+        os.utime(dup_path, (old + 100, old + 100))
+        self.assertIn(duplicate, self.scan.list_filesets())
+        Clean(keep_task=["Colmap", "Masks"], no_confirm=True).run()
+        remaining = set(self.scan.list_filesets())
+        self.assertIn(duplicate, remaining)          # newest Colmap kept
+        self.assertNotIn(self.colmap_fs, remaining)  # older Colmap removed
+        self.assertIn(self.masks_fs, remaining)
+        self.assertIn(self.undistorted_fs, remaining)
 
 
 if __name__ == "__main__":
