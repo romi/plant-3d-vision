@@ -24,18 +24,20 @@ from typing import Literal
 from typing import get_args
 from weakref import finalize
 
-import imageio
 import numpy as np
 import open3d as o3d
 import requests
 from packaging import version
 from plant3dvision import proc3d
 from plant3dvision.thirdparty import read_model
-from plant3dvision.utils import _CAM_RE, _LEGACY_RE
+from plant3dvision.utils import _CAM_RE
+from plant3dvision.utils import _LEGACY_RE
+from plant3dvision.utils import _is_rootless
+from plant3dvision.utils import angular_distance
 from plant3dvision.utils import camera_name_and_id_from_filename
-from plant3dvision.utils import docker_pull, _is_rootless
-from plantdb.commons.fsdb.core import File
+from plant3dvision.utils import docker_pull
 from plantdb.commons import io
+from plantdb.commons.fsdb.core import File
 from romitask.log import get_logger
 
 logger = get_logger(__name__)
@@ -493,11 +495,11 @@ def circular_match_pairs(image_names: list[str], window: int = 2) -> list[tuple[
     Example
     -------
     >>> from plant3dvision.colmap import circular_match_pairs
-    >>> names = [f"img_{i:04d}.jpg" for i in range(5)]
-    >>> pairs = circular_match_pairs(names, window=1)
-    >>> for p in pairs: print(' '.join(p))
+    >>> imgs = [f"img_{i:04d}.jpg" for i in range(36)]  # 36 images (10 deg apart)
+    >>> pairs = circular_match_pairs(imgs, window=1)
+    >>> for p in pairs[:5]: print(' '.join(p))
     img_0000.jpg img_0001.jpg
-    img_0000.jpg img_0004.jpg
+    img_0000.jpg img_0035.jpg
     img_0001.jpg img_0002.jpg
     img_0002.jpg img_0003.jpg
     img_0003.jpg img_0004.jpg
@@ -523,26 +525,85 @@ def circular_match_pairs(image_names: list[str], window: int = 2) -> list[tuple[
     return pairs
 
 
-def write_match_list(image_names: list[str], output_path: str | Path, window: int = 2) -> Path:
-    """Generate circular match pairs and write them to a text file suitable for COLMAP's ``matches_importer``.
+def angular_match_pairs(images: list[tuple[str, float]], angle_threshold: float = 40.0) -> list[tuple[str, str]]:
+    """Return all unique image pairs whose pan angles are within an angular distance.
 
-    Each line of the file contains two image names separated by a space: `image1.jpg image2.jpg`
+    Each image is paired with every other image whose pan angle lies within
+    ``angle_threshold`` degrees of its own. The circular wrap-around (e.g.
+    pan = 355 and pan = 5) is handled by :func:`plant3dvision.utils.angular_distance`.
 
     Parameters
     ----------
-    image_names : list[str]
+    images : list[tuple[str, float]]
+        Ordered list of ``(image_name, pan_angle)`` where ``pan_angle`` is in
+        degrees within ``[0, 360)``.
+    angle_threshold : float
+        Maximum angular distance (in degrees) between two images for them to
+        be paired. Defaults to ``40.0``.
+
+    Returns
+    -------
+    list[tuple[str, str]]
+        Sorted list of unique ``(imageA, imageB)`` pairs.
+
+    Raises
+    ------
+    ValueError
+        If fewer than 2 images are given or ``angle_threshold`` is outside
+        ``[0, 180]``.
+
+    Example
+    -------
+    >>> from plant3dvision.colmap import angular_match_pairs
+    >>> imgs = [(f"img_{i:04d}.jpg", 10 * i) for i in range(36)]  # 36 images, 10 deg apart
+    >>> pairs = angular_match_pairs(imgs, angle_threshold=25.0)
+    >>> len(pairs)  # each image matches ~2 neighbours per side -> 36*2
+    72
+    >>> # Wrap-around across 0/360 is honoured:
+    >>> ('img_0000.jpg', 'img_0035.jpg') in pairs
+    True
+    >>> for p in pairs[:5]: print(' '.join(p))
+    img_0000.jpg img_0001.jpg
+    img_0000.jpg img_0002.jpg
+    img_0000.jpg img_0034.jpg
+    img_0000.jpg img_0035.jpg
+    img_0001.jpg img_0002.jpg
+    """
+    n = len(images)
+    if n < 2:
+        raise ValueError("Need at least 2 images to form pairs.")
+    if not 0.0 <= angle_threshold <= 180.0:
+        raise ValueError("angle_threshold must be within [0, 180] degrees.")
+
+    pairs: list[tuple[str, str]] = []
+    for i in range(n):
+        name_i, pan_i = images[i]
+        for j in range(i + 1, n):
+            name_j, pan_j = images[j]
+            if angular_distance(pan_i, pan_j) <= angle_threshold:
+                pairs.append((name_i, name_j))
+
+    pairs.sort()
+    return pairs
+
+
+def write_match_list(pairs: list[tuple[str, str]], output_path: str | Path) -> Path:
+    """Write image pairs to a text file suitable for COLMAP's ``matches_importer``.
+
+    Each line of the file contains two image filenames separated by a space: `image1.jpg image2.jpg`
+
+    Parameters
+    ----------
+    pairs : list[tuple[str, str]]
         Ordered list of image filenames relative to the COLMAP image folder.
     output_path : str or Path
         Destination file path (e.g. ``"match_list.txt"``).
-    window : int
-        Number of neighbours to match on each side (default = 2).
 
     Returns
     -------
     Path
         Resolved path to the written file.
     """
-    pairs = circular_match_pairs(image_names, window=window)
     output_path = Path(output_path).resolve()
     with output_path.open("w") as f:
         for a, b in pairs:
@@ -1231,7 +1292,9 @@ class ColmapRunner(object):
         self.use_calibration = use_calibration
         self.bounding_box = bounding_box
         self.single_cam_per_directory = multiple_cameras
-        self.circular_match_window = kwargs.get('circular_match_window', 2)
+        self.custom_method = kwargs.get('custom_method', 'angular')
+        self.circular_match_window = kwargs.get('circular_match_window', 6)
+        self.angular_match_threshold = kwargs.get('angular_match_threshold', 40)
 
         # -- Initialize COLMAP directories, poses file & log file:
         # - Get / create a temporary COLMAP working directory
@@ -1261,7 +1324,7 @@ class ColmapRunner(object):
         self._init_exe(kwargs.get('colmap_exe', COLMAP_EXE))
 
         if not kwargs.get('no_final_clean_up', False):
-           finalize(self, self.clean_up)
+            finalize(self, self.clean_up)
 
     def _image_pattern(self, image_files):
         # Get an image file path to test the patterns:
@@ -1835,12 +1898,16 @@ class ColmapRunner(object):
         elif matcher_method == 'transitive':
             _ = self._colmap_cmd('transitive_matcher', args, cli_args)
         elif matcher_method == 'custom':
+            images = [im_f.path().name for im_f in self.image_files]
+            if self.custom_method == "circular":
+                pairs = circular_match_pairs(images, window=self.circular_match_window)
+            else:
+                angular_step = 360. / len(images)
+                pairs = angular_match_pairs([(img, angular_step*i) for i, img in enumerate(images)],
+                                            angle_threshold=self.angular_match_threshold)
+
             match_list_path = f'{self.colmap_workdir}/match_list.txt'
-            write_match_list(
-                sorted([im_f.path().name for im_f in self.image_files]),
-                match_list_path,
-                window=self.circular_match_window
-            )
+            write_match_list(pairs, match_list_path)
             args.extend(["--match_list_path", match_list_path])
             args.extend(["--match_type", "pairs"])
             custom_opt = {
