@@ -36,6 +36,10 @@ colmap_exe = "colmap/colmap:20251107.4118"
 # Type of matcher to use with COLMAP
 # Options: "exhaustive" (matches every image against every other) or "sequential" (matches successive images)
 matcher = "sequential"  # Default: "exhaustive"
+# Extra keyword arguments forwarded to ColmapRunner when `matcher = "custom"`
+# May include: "custom_method" ("angular" or "circular"), "angular_match_threshold",
+# "circular_match_window" (number of neighbors on each side for circular matching)
+matcher_kwargs = "{}"  # Default: "{}"
 # Use GPU for feature extraction and matching when available
 use_gpu = true  # Default: true
 # Whether images were taken with a single camera (shared intrinsics)

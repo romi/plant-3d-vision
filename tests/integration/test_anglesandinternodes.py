@@ -65,7 +65,7 @@ class TestGeomAnglesAndInternodes(unittest.TestCase):
         with open(pipeline_conf, 'r') as f:
             custom_config = toml.load(f)
         custom_config["Colmap"]["matcher"] = "custom"
-        custom_config["Colmap"]["circular_match_window"] = 6
+        custom_config["Colmap"]["matcher_kwargs"] = {"circular_match_window": 6}
 
         # Perform the AnglesAndInternodes task
         process = run_task(scan_path, "AnglesAndInternodes", custom_config, no_auth=True)
