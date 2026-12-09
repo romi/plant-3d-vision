@@ -86,6 +86,11 @@ gui = [
     "pyvistaqt"
 ]
 
+detection = [
+    "torch",
+    "ultralytics"
+]
+
 doc = [
     "mkdocs",
     "mkdocs-material",
