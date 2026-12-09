@@ -34,6 +34,7 @@ from plantdb.commons.fsdb.core import File
 from plant3dvision.proc3d import find_plant_bounding_box
 from plant3dvision.tasks.colmap import Colmap
 from plant3dvision.tasks.proc2d import Masks
+from plant3dvision.tasks.proc2d import Undistort
 from plant3dvision.voxel_cuda import Backprojection
 from plant3dvision.voxels_bayes_cuda import BayesianBackprojection
 from romitask import RomiTask
@@ -641,12 +642,18 @@ class Voxels(RomiTask):
     invert = luigi.BoolParameter(default=False)
     labels = luigi.ListParameter(default=[])
     bounding_box = luigi.DictParameter(default=None)
-    bounding_box_mode = luigi.ChoiceParameter(default="manual", choices=["manual", "auto"])
+    bounding_box_mode = luigi.ChoiceParameter(default="manual", choices=["manual", "auto", "detection"])
     bounding_box_prune_ratio = luigi.FloatParameter(default=0.98)
     bounding_box_margins = luigi.FloatParameter(default=10)
     bounding_box_w_geo = luigi.FloatParameter(default=2.0)
     bounding_box_w_col = luigi.FloatParameter(default=1.0)
     bounding_box_edit = luigi.DictParameter(default=None)
+    # Bounding-box estimation from object detection ("detection" mode).
+    detection_model = luigi.Parameter(default="yolo11n.pt")
+    detection_classes = luigi.ListParameter(default=[58])  # COCO class 58 = "potted plant"
+    detection_conf = luigi.FloatParameter(default=0.25)
+    detection_voxel_size = luigi.FloatParameter(default=5.0)
+    detection_threshold = luigi.FloatParameter(default=0.85)
 
     def requires(self) -> dict:
         """Determines the dependencies required for the task execution."""
@@ -656,6 +663,10 @@ class Voxels(RomiTask):
         # Add COLMAP task for camera parameter estimation if using COLMAP camera metadata
         if str(self.camera_metadata).lower() == 'colmap_camera':
             tasks.update({"colmap": Colmap()})
+
+        # Add the undistorted RGB images used by the object detector to localize the plant.
+        if self.bounding_box_mode == "detection":
+            tasks.update({"rgb": Undistort()})
 
         return tasks
 
@@ -679,6 +690,8 @@ class Voxels(RomiTask):
         points3d = colors = q_labels = centroids = center = None
         if self.bounding_box_mode == "auto":
             self.bounding_box, points3d, colors, q_labels, centroids, center = self._auto_bounding_box()
+        elif self.bounding_box_mode == "detection":
+            self.bounding_box = self._detection_bounding_box()
 
         if self.bounding_box is None:
             self.bounding_box = self._bounding_box_from_metadata()
@@ -720,6 +733,45 @@ class Voxels(RomiTask):
             "z": (bounding_box[2, 0], bounding_box[2, 1]),
         }
         return bbox, points3d, colors, q_labels, centroids, center
+
+    def _detection_bounding_box(self) -> dict:
+        """Estimate the bounding box from YOLO detections of the plant in the RGB images.
+
+        Delegates to :func:`plant3dvision.voxel_reconstruction.bounding_box_from_detection`.
+        The detection rectangles are averaged-backprojected into a coarse volume
+        over the pruned point cloud and thresholded to recover the plant's 3D box.
+
+        Returns
+        -------
+        dict
+            The bounding box with keys ``'x'``, ``'y'`` and ``'z'`` in millimetres.
+        """
+        from plant3dvision.voxel_reconstruction import bounding_box_from_detection
+
+        rgb_fileset = self.input()['rgb'].get()
+        md_str = str(self.camera_metadata).lower()
+        rgb_files = rgb_fileset.get_files(query=dict(self.query))
+        rgb_files = [f for f in rgb_files if f.get_metadata(md_str, default=None) is not None]
+        logger.info(f"Running object detection on {len(rgb_files)} RGB images...")
+
+        # Coarse carving grid from the COLMAP point cloud, pruned to the plant.
+        colmap_fileset = self.input()['colmap'].get()
+        points_dict = json.loads(colmap_fileset.get_file("points3d").read())
+        points3d, _ = points_and_colors_from_points_dict(points_dict)
+
+        bbox = bounding_box_from_detection(
+            rgb_files,
+            md_str,
+            points3d,
+            detection_model=self.detection_model,
+            detection_classes=self.detection_classes,
+            detection_conf=self.detection_conf,
+            voxel_size=self.detection_voxel_size,
+            threshold=self.detection_threshold,
+            prune_ratio=self.bounding_box_prune_ratio,
+            margins=self.bounding_box_margins,
+        )
+        return bbox
 
     def _bounding_box_from_metadata(self) -> dict | None:
         """Look up the bounding box from scan, COLMAP or images metadata.
