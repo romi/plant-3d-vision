@@ -673,7 +673,8 @@ def plt_fruit_directions(vectors, origins, label=None, ax=None, fname=None,
     >>> plt.show()
     >>> # Zoomed/cropped view of the branching region:
     >>> import numpy as np
-    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> import networkx as nx
+    >>> zc = ((395, 420), (365, 390), (-67, -31))
     >>> ## Crop the fruit directions
     >>> bp = np.array(bp_coords)
     >>> keep = np.ones(bp.shape[0], dtype=bool)
@@ -685,17 +686,19 @@ def plt_fruit_directions(vectors, origins, label=None, ax=None, fname=None,
     >>> for i, (lo, hi) in enumerate(zc): gkeep &= (gpos[:, i] >= lo) & (gpos[:, i] <= hi)
     >>> gz = tree.subgraph([gnodes[i] for i in np.where(gkeep)[0]]).copy()
     >>> gz = nx.convert_node_labels_to_integers(gz)
+    >>> ## Pass dicts keyed by the original index to preserve it in the legend
+    >>> fruit_dirs_c = {i: d for i, (d, k) in enumerate(zip(fruit_dirs, keep)) if k}
+    >>> bp_c = {i: b for i, (b, k) in enumerate(zip(bp, keep)) if k}
     >>> ## Visualize the cropped tree graph & fruit directions:
     >>> fig, (ax,) = _base_figure()
     >>> _ = plt_treegraph(gz, ax=ax, stem_size=15, fruit_size=15, branch_size=30)
-    >>> _ = plt_fruit_directions(list(np.array(fruit_dirs)[keep]), list(bp[keep]), ax=ax)
+    >>> _ = plt_fruit_directions(fruit_dirs_c, bp_c, ax=ax)
     >>> _ = _plt_aspect_data(ax, zc)
     >>> plt.show()
     >>> db.disconnect()
-
     """
     if label is None:
-        label = "vector"
+        label = "fruit"
 
     if isinstance(vectors, (list, tuple)) and isinstance(origins, (list, tuple)):
         vectors = dict(enumerate(vectors))
@@ -718,9 +721,9 @@ def plt_fruit_directions(vectors, origins, label=None, ax=None, fname=None,
         own_fig = False
 
     linepts = np.empty((len(vectors), 2, 3))
-    for n, vector in vectors.items():
-        linepts[n] = vector * np.mgrid[0:10:2j][:, np.newaxis] + origins[n]
-        x, y, z = linepts[n].T
+    for i, (n, vector) in enumerate(vectors.items()):
+        linepts[i] = vector * np.mgrid[0:10:2j][:, np.newaxis] + origins[n]
+        x, y, z = linepts[i].T
         ax.plot(x, y, z, linewidth=line_style["width"],
                 label=f"{label} {n}", **kwargs)
         ax.scatter(x, y, z, s=marker_style["size"], c=kwargs.pop("color", None),
