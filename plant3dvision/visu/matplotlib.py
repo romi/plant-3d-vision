@@ -314,7 +314,7 @@ def plt_point_cloud(pcd, n_pts=4000, ax=None, fname=None, rng_seed=0, **kwargs):
     Examples
     --------
     >>> import matplotlib.pyplot as plt
-    >>> from plant3dvision.visu.matplotlib import plt_point_cloud
+    >>> from plant3dvision.visu.matplotlib import _base_figure, _plt_aspect_data, plt_point_cloud
     >>> from plantdb.commons.io import read_point_cloud
     >>> from plantdb.commons.test_database import test_database
     >>> from plantdb.server.core.utils import compute_fileset_matches
@@ -325,6 +325,16 @@ def plt_point_cloud(pcd, n_pts=4000, ax=None, fname=None, rng_seed=0, **kwargs):
     >>> pcd_fs = scan.get_fileset(pcd_fs_id)
     >>> pcd = read_point_cloud(pcd_fs.get_file("PointCloud"))
     >>> _ = plt_point_cloud(pcd)
+    >>> plt.show()
+    >>> # Zoomed/cropped view of the branching region:
+    >>> import numpy as np
+    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> pc = np.asarray(pcd.points)
+    >>> mask = np.ones(pc.shape[0], dtype=bool)
+    >>> for i, (lo, hi) in enumerate(zc): mask &= (pc[:, i] >= lo) & (pc[:, i] <= hi)
+    >>> fig, (ax,) = _base_figure()
+    >>> _ = plt_point_cloud(pc[mask], ax=ax, n_pts=None, size=1, alpha=0.75)
+    >>> _ = _plt_aspect_data(ax, zc)
     >>> plt.show()
     >>> db.disconnect()
     """
@@ -377,7 +387,8 @@ def plt_mesh(mesh, max_faces=20000, ax=None, fname=None, rng_seed=0, **kwargs):
 
     Examples
     --------
-    >>> from plant3dvision.visu.matplotlib import plt_mesh
+    >>> import matplotlib.pyplot as plt
+    >>> from plant3dvision.visu.matplotlib import _base_figure, _plt_aspect_data, plt_mesh
     >>> from plantdb.commons.io import read_triangle_mesh
     >>> from plantdb.commons.test_database import test_database
     >>> from plantdb.server.core.utils import compute_fileset_matches
@@ -388,6 +399,20 @@ def plt_mesh(mesh, max_faces=20000, ax=None, fname=None, rng_seed=0, **kwargs):
     >>> mesh_fs = scan.get_fileset(mesh_fs_id)
     >>> mesh = read_triangle_mesh(mesh_fs.get_file("TriangleMesh"))
     >>> _ = plt_mesh(mesh)
+    >>> plt.show()
+    >>> # Zoomed/cropped view of the branching region:
+    >>> import numpy as np
+    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> mv, mt = np.asarray(mesh.vertices), np.asarray(mesh.triangles)
+    >>> mkeep = np.ones(mv.shape[0], dtype=bool)
+    >>> for i, (lo, hi) in enumerate(zc): mkeep &= (mv[:, i] >= lo) & (mv[:, i] <= hi)
+    >>> tkeep = mkeep[mt].all(axis=1)
+    >>> old_to_new = np.full(mv.shape[0], -1, dtype=int)
+    >>> old_to_new[mkeep.nonzero()[0]] = np.arange(mkeep.sum())
+    >>> mv_z, mt_z = mv[mkeep], old_to_new[mt[tkeep]]
+    >>> fig, (ax,) = _base_figure()
+    >>> _ = plt_mesh((mv_z, mt_z), ax=ax, max_faces=None, alpha=0.75, edgecolors="#5a4a6e")
+    >>> _ = _plt_aspect_data(ax, zc)
     >>> plt.show()
     >>> db.disconnect()
     """
@@ -446,7 +471,8 @@ def plt_skeleton(skel, coords_order="xyz", ax=None, fname=None, **kwargs):
 
     Examples
     --------
-    >>> from plant3dvision.visu.matplotlib import plt_skeleton
+    >>> import matplotlib.pyplot as plt
+    >>> from plant3dvision.visu.matplotlib import _base_figure, _plt_aspect_data, plt_skeleton
     >>> from plantdb.commons.io import read_json
     >>> from plantdb.commons.test_database import test_database
     >>> from plantdb.server.core.utils import compute_fileset_matches
@@ -458,6 +484,20 @@ def plt_skeleton(skel, coords_order="xyz", ax=None, fname=None, **kwargs):
     >>> f = fs.get_file('CurveSkeleton')
     >>> skel = read_json(f)
     >>> _ = plt_skeleton(skel, coords_order='zyx')
+    >>> plt.show()
+    >>> # Zoomed/cropped view of the branching region:
+    >>> import numpy as np
+    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> sk_p, sk_l = np.asarray(skel["points"]), np.asarray(skel["lines"])
+    >>> sk_pkeep = np.ones(sk_p.shape[0], dtype=bool)
+    >>> for i, (lo, hi) in enumerate(zc): sk_pkeep &= (sk_p[:, i] >= lo) & (sk_p[:, i] <= hi)
+    >>> sk_lkeep = sk_pkeep[sk_l[:, 0]] & sk_pkeep[sk_l[:, 1]]
+    >>> sk_old_to_new = np.full(sk_p.shape[0], -1, dtype=int)
+    >>> sk_old_to_new[sk_pkeep.nonzero()[0]] = np.arange(sk_pkeep.sum())
+    >>> sk_z = {"points": sk_p[sk_pkeep], "lines": sk_old_to_new[sk_l[sk_lkeep]]}
+    >>> fig, (ax,) = _base_figure()
+    >>> _ = plt_skeleton(sk_z, ax=ax, size=15)
+    >>> _ = _plt_aspect_data(ax, zc)
     >>> plt.show()
     >>> db.disconnect()
     """
@@ -518,7 +558,9 @@ def plt_treegraph(tree, ax=None, fname=None, **kwargs):
 
     Examples
     --------
-    >>> from plant3dvision.visu.matplotlib import plt_treegraph
+    >>> import matplotlib.pyplot as plt
+    >>> import networkx as nx
+    >>> from plant3dvision.visu.matplotlib import _base_figure, _plt_aspect_data, plt_treegraph
     >>> from plantdb.commons.io import read_graph
     >>> from plantdb.commons.test_database import test_database
     >>> from plantdb.server.core.utils import compute_fileset_matches
@@ -529,6 +571,19 @@ def plt_treegraph(tree, ax=None, fname=None, **kwargs):
     >>> tree_fs = scan.get_fileset(tree_fs_id)
     >>> tree = read_graph(tree_fs.get_file('TreeGraph'))
     >>> _ = plt_treegraph(tree)
+    >>> plt.show()
+    >>> # Zoomed/cropped view of the branching region:
+    >>> import numpy as np
+    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> gpos = np.array([tree.nodes[n]["position"] for n in tree.nodes()])
+    >>> gnodes = list(tree.nodes())
+    >>> gkeep = np.ones(gpos.shape[0], dtype=bool)
+    >>> for i, (lo, hi) in enumerate(zc): gkeep &= (gpos[:, i] >= lo) & (gpos[:, i] <= hi)
+    >>> gz = tree.subgraph([gnodes[i] for i in np.where(gkeep)[0]]).copy()
+    >>> gz = nx.convert_node_labels_to_integers(gz)
+    >>> fig, (ax,) = _base_figure()
+    >>> _ = plt_treegraph(gz, ax=ax, stem_size=15, fruit_size=15, branch_size=30)
+    >>> _ = _plt_aspect_data(ax, zc)
     >>> plt.show()
     >>> db.disconnect()
     """
