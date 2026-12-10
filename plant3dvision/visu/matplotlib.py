@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+import numpy as np
 from matplotlib import pyplot as plt
+from matplotlib.ticker import MaxNLocator
 from matplotlib.widgets import Slider
 
 
@@ -172,3 +174,247 @@ def plt_volume_slice_viewer(array, cmap="viridis", **kwargs):
 
     plt.show()
     return zs
+
+
+def _plt_base_ax(ax, elev=18, azim=-60, nticks=5):
+    """Style a 3D axes with an equal scale and reduced tick density.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        A 3D `Axes` instance to style.
+    elev : float, optional
+        The elevation angle of the camera view, default to `18`.
+    azim : float, optional
+        The azimuth angle of the camera view, default to `-60`.
+    nticks : int, optional
+        The maximum number of ticks to display on the x and y axes, default to `5`.
+
+    Returns
+    -------
+    matplotlib.axes.Axes
+        The styled 3D `Axes` instance.
+
+    """
+    ax.set_xlabel("x (mm)")
+    ax.set_ylabel("y (mm)")
+    ax.set_zlabel("z (mm)")
+    ax.view_init(elev=elev, azim=azim)
+    # Reduce the number of x and y ticks so the labels remain readable.
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=nticks))
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=nticks))
+    return ax
+
+
+def _plt_shared_lims(ax, lims):
+    """Set the x, y and z limits of a 3D axes to the same bounding box.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        A 3D `Axes` instance to update.
+    lims : list of tuple of float
+        The list of (min, max) limits to apply to the x, y and z axes.
+
+    Returns
+    -------
+    matplotlib.axes.Axes
+        The updated 3D `Axes` instance.
+
+    """
+    ax.set_xlim(lims[0])
+    ax.set_ylim(lims[1])
+    ax.set_zlim(lims[2])
+    # Equal scale in x, y and z: box aspect proportional to the data extent.
+    dx, dy, dz = (lims[i][1] - lims[i][0] for i in range(3))
+    maxr = max(dx, dy, dz)
+    ax.set_box_aspect((dx / maxr, dy / maxr, dz / maxr))
+    return ax
+
+
+def _subsample(arr, n, rng_seed=0):
+    """Randomly subsample the rows of a 2D array.
+
+    Parameters
+    ----------
+    arr : numpy.ndarray
+        The 2D array to subsample.
+    n : int
+        The number of rows to keep.
+    rng_seed : int, optional
+        The seed of the random generator, default to `0`.
+
+    Returns
+    -------
+    numpy.ndarray
+        The subsampled 2D array.
+
+    """
+    rng = np.random.default_rng(rng_seed)
+    if n is None or len(arr) <= n:
+        return arr
+    idx = rng.choice(len(arr), n, replace=False)
+    return arr[idx]
+
+
+def _base_figure(width=15.5, height=8.4, ncols=1, nrows=1, projection="3d"):
+    """Create a figure and a grid of 3D axes.
+
+    Parameters
+    ----------
+    width : float, optional
+        The width of the figure, in inches, default to `15.5`.
+    height : float, optional
+        The height of the figure, in inches, default to `8.4`.
+    ncols : int, optional
+        The number of columns of the subplot grid, default to `1`.
+    nrows : int, optional
+        The number of rows of the subplot grid, default to `1`.
+    projection : str, optional
+        The projection of the axes, default to `"3d"`.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The created figure.
+    list of matplotlib.axes.Axes
+        The list of created axes.
+
+    """
+    fig = plt.figure(figsize=(width, height), constrained_layout=True)
+    axes = [fig.add_subplot(nrows, ncols, i + 1, projection=projection) for i in range(nrows * ncols)]
+    return fig, axes
+
+
+def plt_point_cloud(pcd, n_pts=4000, ax=None, fname=None, rng_seed=0, **kwargs):
+    """A Matplotlib representation of a point cloud.
+
+    Parameters
+    ----------
+    pcd : open3d.geometry.PointCloud or numpy.ndarray
+        The point cloud to render, an Open3D point cloud or a `(N, 3)` array of points.
+    n_pts : int, optional
+        The number of points to display (randomly subsampled), default to `4000`.
+    ax : matplotlib.axes.Axes, optional
+        A 3D `Axes` instance to plot into. If not given, a new figure is created.
+    fname : str, optional
+        If given, the figure is saved to this filename instead of shown.
+    rng_seed : int, optional
+        The seed of the random generator used for subsampling, default to `0`.
+
+    Returns
+    -------
+    matplotlib.figure.Figure or matplotlib.axes.Axes
+        The created figure (when `ax` is not given) or the `Axes` instance (otherwise).
+
+    Examples
+    --------
+    >>> import matplotlib.pyplot as plt
+    >>> from plant3dvision.visu.matplotlib import plt_point_cloud
+    >>> from plantdb.commons.io import read_point_cloud
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plantdb.server.core.utils import compute_fileset_matches
+    >>> db = test_database(no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> pcd_fs_id = compute_fileset_matches(scan)["PointCloud"]
+    >>> pcd_fs = scan.get_fileset(pcd_fs_id)
+    >>> pcd = read_point_cloud(pcd_fs.get_file("PointCloud"))
+    >>> _ = plt_point_cloud(pcd)
+    >>> plt.show()
+    >>> db.disconnect()
+    """
+    import open3d as o3d
+
+    if isinstance(pcd, o3d.geometry.PointCloud):
+        points = np.asarray(pcd.points)
+    else:
+        points = np.asarray(pcd)
+    points = _subsample(points, n_pts, rng_seed)
+
+    if ax is None:
+        fig, (ax,) = _base_figure()
+        own_fig = True
+    else:
+        own_fig = False
+
+    ax.scatter(points[:, 0], points[:, 1], points[:, 2],
+               s=kwargs.pop("size", 0.8), c=kwargs.pop("color", "#7f7f7f"),
+               alpha=kwargs.pop("alpha", 0.85))
+    if own_fig:
+        _plt_shared_lims(ax, [(points[:, i].min(), points[:, i].max()) for i in range(3)])
+        _plt_base_ax(ax)
+
+    if own_fig and fname:
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+    return ax.get_figure() if own_fig else ax
+
+
+def plt_mesh(mesh, max_faces=20000, ax=None, fname=None, rng_seed=0, **kwargs):
+    """A Matplotlib representation of a triangular mesh.
+
+    Parameters
+    ----------
+    mesh : open3d.geometry.TriangleMesh or tuple of numpy.ndarray
+        The mesh to render, an Open3D triangular mesh or a `(vertices, triangles)` tuple.
+    max_faces : int, optional
+        The maximum number of faces to display (randomly subsampled), default to `20000`.
+    ax : matplotlib.axes.Axes, optional
+        A 3D `Axes` instance to plot into. If not given, a new figure is created.
+    fname : str, optional
+        If given, the figure is saved to this filename instead of shown.
+    rng_seed : int, optional
+        The seed of the random generator used for subsampling, default to `0`.
+
+    Returns
+    -------
+    matplotlib.figure.Figure or matplotlib.axes.Axes
+        The created figure (when `ax` is not given) or the `Axes` instance (otherwise).
+
+    Examples
+    --------
+    >>> from plant3dvision.visu.matplotlib import plt_mesh
+    >>> from plantdb.commons.io import read_triangle_mesh
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plantdb.server.core.utils import compute_fileset_matches
+    >>> db = test_database(no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> mesh_fs_id = compute_fileset_matches(scan)["TriangleMesh"]
+    >>> mesh_fs = scan.get_fileset(mesh_fs_id)
+    >>> mesh = read_triangle_mesh(mesh_fs.get_file("TriangleMesh"))
+    >>> _ = plt_mesh(mesh)
+    >>> plt.show()
+    >>> db.disconnect()
+    """
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+    if isinstance(mesh, (tuple, list)):
+        vertices, triangles = mesh
+    else:
+        vertices = np.asarray(mesh.vertices)
+        triangles = np.asarray(mesh.triangles)
+    triangles = _subsample(triangles, max_faces, rng_seed)
+
+    if ax is None:
+        fig, (ax,) = _base_figure()
+        own_fig = True
+    else:
+        own_fig = False
+
+    tris = vertices[triangles]
+    poly = Poly3DCollection(tris,
+                            facecolors=kwargs.pop("color", "#c9a9e0"),
+                            edgecolors=kwargs.pop("edgecolors", "none"),
+                            linewidths=kwargs.pop("linewidths", 0.5),
+                            alpha=kwargs.pop("alpha", 0.85))
+    ax.add_collection3d(poly)
+    if own_fig:
+        _plt_shared_lims(ax, [(vertices[:, i].min(), vertices[:, i].max()) for i in range(3)])
+        _plt_base_ax(ax)
+
+    if own_fig and fname:
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+    return ax.get_figure() if own_fig else ax
+
+
