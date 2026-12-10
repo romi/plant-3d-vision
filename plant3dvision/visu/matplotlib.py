@@ -418,3 +418,146 @@ def plt_mesh(mesh, max_faces=20000, ax=None, fname=None, rng_seed=0, **kwargs):
     return ax.get_figure() if own_fig else ax
 
 
+def plt_skeleton(skel, coords_order="xyz", ax=None, fname=None, **kwargs):
+    """A Matplotlib representation of a curve skeleton.
+
+    Parameters
+    ----------
+    skel : dict or tuple of numpy.ndarray
+        The skeleton to render, a dictionary with keys ``"points"`` and ``"lines"``
+        or a ``(points, lines)`` tuple.
+    coords_order : str, optional
+        Order of the coordinates in ``skel["points"]``. Either ``"xyz"`` or
+        ``"zyx"`` (voxel coordinates). The output is always plotted in ``(x, y, z)``
+        order, default to ``"xyz"``.
+    ax : matplotlib.axes.Axes, optional
+        A 3D `Axes` instance to plot into. If not given, a new figure is created.
+    fname : str, optional
+        If given, the figure is saved to this filename instead of shown.
+
+    Returns
+    -------
+    matplotlib.figure.Figure or matplotlib.axes.Axes
+        The created figure (when `ax` is not given) or the `Axes` instance (otherwise).
+
+    Examples
+    --------
+    >>> from plant3dvision.visu.matplotlib import plt_skeleton
+    >>> from plantdb.commons.io import read_json
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plantdb.server.core.utils import compute_fileset_matches
+    >>> db = test_database(no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> skel_fs_id = compute_fileset_matches(scan)["CurveSkeleton"]
+    >>> fs = scan.get_fileset(skel_fs_id)
+    >>> f = fs.get_file('CurveSkeleton')
+    >>> skel = read_json(f)
+    >>> _ = plt_skeleton(skel, coords_order='zyx')
+    >>> plt.show()
+    >>> db.disconnect()
+    """
+    from mpl_toolkits.mplot3d.art3d import Line3DCollection
+
+    if isinstance(skel, dict):
+        points = np.asarray(skel["points"])
+        lines = np.asarray(skel["lines"])
+    else:
+        points, lines = skel
+        points = np.asarray(points)
+        lines = np.asarray(lines)
+    if coords_order == "zyx":
+        z, y, x = points.T
+        points = np.column_stack([x, y, z])
+
+    if ax is None:
+        fig, (ax,) = _base_figure()
+        own_fig = True
+    else:
+        own_fig = False
+
+    seg = np.stack([points[lines[:, 0]], points[lines[:, 1]]], axis=1)
+    ax.add_collection3d(Line3DCollection(seg,
+                                         colors=kwargs.pop("line_color", "#333333"),
+                                         linewidths=kwargs.pop("line_width", 1.0),
+                                         alpha=kwargs.pop("line_alpha", 0.9)))
+    ax.scatter(points[:, 0], points[:, 1], points[:, 2],
+               s=kwargs.pop("size", 2), c=kwargs.pop("color", "#111111"))
+    if own_fig:
+        _plt_shared_lims(ax, [(points[:, i].min(), points[:, i].max()) for i in range(3)])
+        _plt_base_ax(ax)
+
+    if own_fig and fname:
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+    return ax.get_figure() if own_fig else ax
+
+
+def plt_treegraph(tree, ax=None, fname=None, **kwargs):
+    """A Matplotlib representation of a segmented tree graph.
+
+    The stem and fruit nodes are rendered as points, while the branching points
+    are emphasized with larger markers, mirroring the figure script styling.
+
+    Parameters
+    ----------
+    tree : networkx.Graph
+        The tree graph to render.
+    ax : matplotlib.axes.Axes, optional
+        A 3D `Axes` instance to plot into. If not given, a new figure is created.
+    fname : str, optional
+        If given, the figure is saved to this filename instead of shown.
+
+    Returns
+    -------
+    matplotlib.figure.Figure or matplotlib.axes.Axes
+        The created figure (when `ax` is not given) or the `Axes` instance (otherwise).
+
+    Examples
+    --------
+    >>> from plant3dvision.visu.matplotlib import plt_treegraph
+    >>> from plantdb.commons.io import read_graph
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plantdb.server.core.utils import compute_fileset_matches
+    >>> db = test_database(no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> tree_fs_id = compute_fileset_matches(scan)["TreeGraph"]
+    >>> tree_fs = scan.get_fileset(tree_fs_id)
+    >>> tree = read_graph(tree_fs.get_file('TreeGraph'))
+    >>> _ = plt_treegraph(tree)
+    >>> plt.show()
+    >>> db.disconnect()
+    """
+    gpos = np.array([d["position"] for n, d in tree.nodes(data=True)])
+    stem_idx = [n for n, d in tree.nodes(data=True) if "stem" in d.get("labels", [])]
+    branch_idx = [n for n, d in tree.nodes(data=True) if "node" in d.get("labels", [])]
+    fruit_idx = [n for n, d in tree.nodes(data=True) if "fruit" in d.get("labels", [])]
+
+    if ax is None:
+        fig, (ax,) = _base_figure()
+        own_fig = True
+    else:
+        own_fig = False
+
+    sp_, fr_, br_ = gpos[stem_idx], gpos[fruit_idx], gpos[branch_idx]
+    ax.scatter(sp_[:, 0], sp_[:, 1], sp_[:, 2],
+               s=kwargs.pop("stem_size", 5), c=kwargs.pop("stem_color", "#2ca02c"),
+               alpha=kwargs.pop("stem_alpha", 0.75), label=kwargs.pop("stem_label", "stem"))
+    if len(fr_) > 0:
+        ax.scatter(fr_[:, 0], fr_[:, 1], fr_[:, 2],
+                   s=kwargs.pop("fruit_size", 5), c=kwargs.pop("fruit_color", "#d62728"),
+                   alpha=kwargs.pop("fruit_alpha", 0.75), label=kwargs.pop("fruit_label", "fruit"))
+    if len(br_) > 0:
+        ax.scatter(br_[:, 0], br_[:, 1], br_[:, 2],
+                   s=kwargs.pop("branch_size", 30), c=kwargs.pop("branch_color", "#1f77b4"),
+                   marker=kwargs.pop("branch_marker", "o"), edgecolors=kwargs.pop("branch_edgecolors", "black"),
+                   linewidths=kwargs.pop("branch_linewidths", 0.6), label=kwargs.pop("branch_label", "branching point"))
+    if own_fig:
+        _plt_shared_lims(ax, [(gpos[:, i].min(), gpos[:, i].max()) for i in range(3)])
+        _plt_base_ax(ax)
+    ax.legend(loc=kwargs.pop("legend_loc", "upper left"), fontsize=kwargs.pop("legend_fontsize", 6.5),
+              frameon=kwargs.pop("legend_frameon", False), markerscale=kwargs.pop("legend_markerscale", 0.9))
+
+    if own_fig and fname:
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+    return ax.get_figure() if own_fig else ax
