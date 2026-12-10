@@ -206,15 +206,16 @@ def _plt_base_ax(ax, elev=18, azim=-60, nticks=5):
     return ax
 
 
-def _plt_shared_lims(ax, lims):
+def _plt_aspect_data(ax, lims=None):
     """Set the x, y and z limits of a 3D axes to the same bounding box.
 
     Parameters
     ----------
     ax : matplotlib.axes.Axes
         A 3D `Axes` instance to update.
-    lims : list of tuple of float
+    lims : list of tuple of float or None, optional
         The list of (min, max) limits to apply to the x, y and z axes.
+        If `None` (default), the limits are read from `ax`.
 
     Returns
     -------
@@ -222,9 +223,12 @@ def _plt_shared_lims(ax, lims):
         The updated 3D `Axes` instance.
 
     """
-    ax.set_xlim(lims[0])
-    ax.set_ylim(lims[1])
-    ax.set_zlim(lims[2])
+    if lims is None:
+        lims = [ax.get_xlim(), ax.get_ylim(), ax.get_zlim()]
+    else:
+        ax.set_xlim(lims[0])
+        ax.set_ylim(lims[1])
+        ax.set_zlim(lims[2])
     # Equal scale in x, y and z: box aspect proportional to the data extent.
     dx, dy, dz = (lims[i][1] - lims[i][0] for i in range(3))
     maxr = max(dx, dy, dz)
@@ -342,7 +346,7 @@ def plt_point_cloud(pcd, n_pts=4000, ax=None, fname=None, rng_seed=0, **kwargs):
                s=kwargs.pop("size", 0.8), c=kwargs.pop("color", "#7f7f7f"),
                alpha=kwargs.pop("alpha", 0.85))
     if own_fig:
-        _plt_shared_lims(ax, [(points[:, i].min(), points[:, i].max()) for i in range(3)])
+        _plt_aspect_data(ax, [(points[:, i].min(), points[:, i].max()) for i in range(3)])
         _plt_base_ax(ax)
 
     if own_fig and fname:
@@ -410,7 +414,7 @@ def plt_mesh(mesh, max_faces=20000, ax=None, fname=None, rng_seed=0, **kwargs):
                             alpha=kwargs.pop("alpha", 0.85))
     ax.add_collection3d(poly)
     if own_fig:
-        _plt_shared_lims(ax, [(vertices[:, i].min(), vertices[:, i].max()) for i in range(3)])
+        _plt_aspect_data(ax, [(vertices[:, i].min(), vertices[:, i].max()) for i in range(3)])
         _plt_base_ax(ax)
 
     if own_fig and fname:
@@ -484,7 +488,7 @@ def plt_skeleton(skel, coords_order="xyz", ax=None, fname=None, **kwargs):
     ax.scatter(points[:, 0], points[:, 1], points[:, 2],
                s=kwargs.pop("size", 2), c=kwargs.pop("color", "#111111"))
     if own_fig:
-        _plt_shared_lims(ax, [(points[:, i].min(), points[:, i].max()) for i in range(3)])
+        _plt_aspect_data(ax, [(points[:, i].min(), points[:, i].max()) for i in range(3)])
         _plt_base_ax(ax)
 
     if own_fig and fname:
@@ -553,7 +557,7 @@ def plt_treegraph(tree, ax=None, fname=None, **kwargs):
                    marker=kwargs.pop("branch_marker", "o"), edgecolors=kwargs.pop("branch_edgecolors", "black"),
                    linewidths=kwargs.pop("branch_linewidths", 0.6), label=kwargs.pop("branch_label", "branching point"))
     if own_fig:
-        _plt_shared_lims(ax, [(gpos[:, i].min(), gpos[:, i].max()) for i in range(3)])
+        _plt_aspect_data(ax, [(gpos[:, i].min(), gpos[:, i].max()) for i in range(3)])
         _plt_base_ax(ax)
     ax.legend(loc=kwargs.pop("legend_loc", "upper left"), fontsize=kwargs.pop("legend_fontsize", 6.5),
               frameon=kwargs.pop("legend_frameon", False), markerscale=kwargs.pop("legend_markerscale", 0.9))
