@@ -328,7 +328,7 @@ def plt_point_cloud(pcd, n_pts=4000, ax=None, fname=None, rng_seed=0, **kwargs):
     >>> plt.show()
     >>> # Zoomed/cropped view of the branching region:
     >>> import numpy as np
-    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> zc = ((395, 420), (365, 390), (-67, -31))
     >>> pc = np.asarray(pcd.points)
     >>> mask = np.ones(pc.shape[0], dtype=bool)
     >>> for i, (lo, hi) in enumerate(zc): mask &= (pc[:, i] >= lo) & (pc[:, i] <= hi)
@@ -402,7 +402,7 @@ def plt_mesh(mesh, max_faces=20000, ax=None, fname=None, rng_seed=0, **kwargs):
     >>> plt.show()
     >>> # Zoomed/cropped view of the branching region:
     >>> import numpy as np
-    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> zc = ((395, 420), (365, 390), (-67, -31))
     >>> mv, mt = np.asarray(mesh.vertices), np.asarray(mesh.triangles)
     >>> mkeep = np.ones(mv.shape[0], dtype=bool)
     >>> for i, (lo, hi) in enumerate(zc): mkeep &= (mv[:, i] >= lo) & (mv[:, i] <= hi)
@@ -487,7 +487,7 @@ def plt_skeleton(skel, coords_order="xyz", ax=None, fname=None, **kwargs):
     >>> plt.show()
     >>> # Zoomed/cropped view of the branching region:
     >>> import numpy as np
-    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> zc = ((395, 420), (365, 390), (-67, -31))
     >>> sk_p, sk_l = np.asarray(skel["points"]), np.asarray(skel["lines"])
     >>> sk_pkeep = np.ones(sk_p.shape[0], dtype=bool)
     >>> for i, (lo, hi) in enumerate(zc): sk_pkeep &= (sk_p[:, i] >= lo) & (sk_p[:, i] <= hi)
@@ -574,7 +574,7 @@ def plt_treegraph(tree, ax=None, fname=None, **kwargs):
     >>> plt.show()
     >>> # Zoomed/cropped view of the branching region:
     >>> import numpy as np
-    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> zc = ((395, 420), (365, 390), (-67, -31))
     >>> gpos = np.array([tree.nodes[n]["position"] for n in tree.nodes()])
     >>> gnodes = list(tree.nodes())
     >>> gkeep = np.ones(gpos.shape[0], dtype=bool)
