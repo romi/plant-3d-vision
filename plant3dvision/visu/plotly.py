@@ -545,6 +545,32 @@ def plotly_treegraph(tree, height=900, width=900, title="Tree graph", mode="line
 
 
 def _fruit_sc(tree, bp_id, fruit_nodes, mode='lines', suffix="", line_kwargs=None, marker_kwargs=None, **kwargs):
+    """Plotly scatter plot data representing a fruit.
+
+    Parameters
+    ----------
+    tree : networkx.Graph
+        The tree graph to render.
+    bp_id : int
+        The node id of the branching point the fruit belongs to.
+    fruit_nodes : list of int
+        The node ids of the fruit.
+    mode : {"lines", "markers", "lines+markers"}, optional
+        The type of representation to use for the fruit nodes (markers) & edges (lines).
+        Defaults to `'lines'`.
+    suffix : str, optional
+        Suffix to append to the fruit id in the legend and hover template,
+        used to disambiguate multiple fruits of a same branching point. Defaults to `""`.
+    line_kwargs : dict, optional
+        Line styling dictionary, default to `{"width": 4}`.
+    marker_kwargs : dict, optional
+        Marker styling dictionary, default to `None`.
+
+    Returns
+    -------
+    plotly.graph_objects.Scatter3d
+        The 3D scatter plot representing the fruit.
+    """
     from plant3dvision.tree import nodes_coordinates
     fruit_nodes = [bp_id] + fruit_nodes
     # Get the fruit id from the list of neighbors for the given branching point.
