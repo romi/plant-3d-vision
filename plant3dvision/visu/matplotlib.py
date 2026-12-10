@@ -565,3 +565,118 @@ def plt_treegraph(tree, ax=None, fname=None, **kwargs):
     if own_fig and fname:
         ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
     return ax.get_figure() if own_fig else ax
+
+def plt_fruit_directions(vectors, origins, label=None, ax=None, fname=None,
+                       line_kwargs=None, marker_kwargs=None, **kwargs):
+    """A Matplotlib representation of the vector directions.
+
+    Parameters
+    ----------
+    vectors : dict or list or tuple
+        An iterable instance with 3D vectors.
+    origins : dict or list or tuple
+        An iterable instance with 3D coordinates.
+    label : str, optional
+        The name to use to describe the vector in the legend, default to `'vector'`.
+    ax : matplotlib.axes.Axes, optional
+        A 3D `Axes` instance to plot into. If not given, a new figure is created.
+    fname : str, optional
+        If given, the figure is saved to this filename instead of shown.
+    line_kwargs : dict, optional
+        Line styling dictionary, default to ``{"width": 4}``.
+    marker_kwargs : dict, optional
+        Marker styling dictionary, default to ``{'size': 3, 'alpha': 0.8, 'marker': 'D'}``.
+
+    Returns
+    -------
+    matplotlib.figure.Figure or matplotlib.axes.Axes
+        The created figure (when `ax` is not given) or the `Axes` instance (otherwise).
+
+    See Also
+    --------
+    matplotlib.axes.Axes.plot
+
+    Examples
+    --------
+    >>> import matplotlib.pyplot as plt
+    >>> from plant3dvision.visu.matplotlib import _base_figure, _plt_aspect_data, plt_fruit_directions, plt_treegraph
+    >>> from plant3dvision.arabidopsis import compute_stem_and_fruit_directions
+    >>> from plantdb.commons.io import read_graph
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plantdb.server.core.utils import compute_fileset_matches
+    >>> db = test_database(no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> tree_fs_id = compute_fileset_matches(scan)["TreeGraph"]
+    >>> tree_fs = scan.get_fileset(tree_fs_id)
+    >>> tree = read_graph(tree_fs.get_file('TreeGraph'))
+    >>> fruit_dirs, stem_dirs, bp_coords, fruit_pts = compute_stem_and_fruit_directions(tree)
+    >>> fig, (ax,) = _base_figure()
+    >>> _ = plt_treegraph(tree, ax=ax)
+    >>> _ = plt_fruit_directions(fruit_dirs, bp_coords, ax=ax)
+    >>> _ = _plt_aspect_data(ax)
+    >>> plt.show()
+    >>> # Zoomed/cropped view of the branching region:
+    >>> import numpy as np
+    >>> zc = ((395, 420), (365, 390), (-67, -30))
+    >>> ## Crop the fruit directions
+    >>> bp = np.array(bp_coords)
+    >>> keep = np.ones(bp.shape[0], dtype=bool)
+    >>> for i, (lo, hi) in enumerate(zc): keep &= (bp[:, i] >= lo) & (bp[:, i] <= hi)
+    >>> ## Crop the tree graph:
+    >>> gpos = np.array([tree.nodes[n]["position"] for n in tree.nodes()])
+    >>> gnodes = list(tree.nodes())
+    >>> gkeep = np.ones(gpos.shape[0], dtype=bool)
+    >>> for i, (lo, hi) in enumerate(zc): gkeep &= (gpos[:, i] >= lo) & (gpos[:, i] <= hi)
+    >>> gz = tree.subgraph([gnodes[i] for i in np.where(gkeep)[0]]).copy()
+    >>> gz = nx.convert_node_labels_to_integers(gz)
+    >>> ## Visualize the cropped tree graph & fruit directions:
+    >>> fig, (ax,) = _base_figure()
+    >>> _ = plt_treegraph(gz, ax=ax, stem_size=15, fruit_size=15, branch_size=30)
+    >>> _ = plt_fruit_directions(list(np.array(fruit_dirs)[keep]), list(bp[keep]), ax=ax)
+    >>> _ = _plt_aspect_data(ax, zc)
+    >>> plt.show()
+    >>> db.disconnect()
+
+    """
+    if label is None:
+        label = "vector"
+
+    if isinstance(vectors, (list, tuple)) and isinstance(origins, (list, tuple)):
+        vectors = dict(enumerate(vectors))
+        origins = dict(enumerate(origins))
+    else:
+        if not (isinstance(vectors, dict) and isinstance(origins, dict)):
+            raise TypeError("Input `vectors`& `origins` type is wrong, read the documentation!")
+
+    marker_style = {'size': 3, 'alpha': 0.8, 'marker': 'D'}
+    if isinstance(marker_kwargs, dict):
+        marker_style.update(marker_kwargs)
+    line_style = {"width": 4}
+    if isinstance(line_kwargs, dict):
+        line_style.update(line_kwargs)
+
+    if ax is None:
+        fig, (ax,) = _base_figure()
+        own_fig = True
+    else:
+        own_fig = False
+
+    linepts = np.empty((len(vectors), 2, 3))
+    for n, vector in vectors.items():
+        linepts[n] = vector * np.mgrid[0:10:2j][:, np.newaxis] + origins[n]
+        x, y, z = linepts[n].T
+        ax.plot(x, y, z, linewidth=line_style["width"],
+                label=f"{label} {n}", **kwargs)
+        ax.scatter(x, y, z, s=marker_style["size"], c=kwargs.pop("color", None),
+                   alpha=marker_style["alpha"], marker=marker_style["marker"],
+                   **kwargs)
+    if own_fig:
+        _plt_aspect_data(ax, [(linepts[:, :, i].min(), linepts[:, :, i].max()) for i in range(3)])
+        _plt_base_ax(ax)
+    ax.legend(loc=kwargs.pop("legend_loc", "upper left"), fontsize=kwargs.pop("legend_fontsize", 6.5),
+              frameon=kwargs.pop("legend_frameon", False), markerscale=kwargs.pop("legend_markerscale", 0.9))
+
+    if own_fig and fname:
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+    return ax.get_figure() if own_fig else ax
