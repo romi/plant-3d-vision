@@ -261,15 +261,15 @@ def _subsample(arr, n, rng_seed=0):
     return arr[idx]
 
 
-def _base_figure(width=15.5, height=8.4, ncols=1, nrows=1, projection="3d"):
+def _base_figure(width=7., height=8.5, ncols=1, nrows=1, projection="3d"):
     """Create a figure and a grid of 3D axes.
 
     Parameters
     ----------
     width : float, optional
-        The width of the figure, in inches, default to `15.5`.
+        The width of the figure, in inches, default to `7`.
     height : float, optional
-        The height of the figure, in inches, default to `8.4`.
+        The height of the figure, in inches, default to `8.5`.
     ncols : int, optional
         The number of columns of the subplot grid, default to `1`.
     nrows : int, optional
@@ -288,6 +288,143 @@ def _base_figure(width=15.5, height=8.4, ncols=1, nrows=1, projection="3d"):
     fig = plt.figure(figsize=(width, height), constrained_layout=True)
     axes = [fig.add_subplot(nrows, ncols, i + 1, projection=projection) for i in range(nrows * ncols)]
     return fig, axes
+
+
+def plt_volume(vol, origin=None, spacing=1.0, downsample_factor=1, ax=None, fname=None, **kwargs):
+    """A 3D Matplotlib representation of a voxel volume.
+
+    Renders the volume as a 3D point cloud of the (optionally downsampled) voxel
+    grid, colored with a ``viridis`` colormap and alpha-driven by the same
+    piecewise opacity transfer function used by the pyvista reference
+    (:func:`plant3dvision.visu.pyvista.volume_to_imagedata`): opaque only in a
+    band between the 99th percentile and the data maximum, transparent elsewhere.
+
+    Parameters
+    ----------
+    vol : numpy.ndarray
+        The 3D voxel volume array to render.
+    origin : tuple of float or None, optional
+        Physical origin ``(x, y, z)`` of the voxel grid, default to ``(0., 0., 0.)``.
+    spacing : float or tuple of float, optional
+        Voxel size along each axis, default to ``1.``. A single float is
+        interpreted as isotropic spacing.
+    downsample_factor : int, optional
+        Factor by which to downsample the volume (keeps every ``downsample_factor``
+        voxel along each axis), default to ``1`` (no downsampling).
+    ax : matplotlib.axes.Axes, optional
+        A 3D `Axes` instance to plot into. If not given, a new figure is created.
+    fname : str, optional
+        If given, the figure is saved to this filename instead of shown.
+    title : str, optional
+        Title to display on the 3D axes, default to ``None`` (no title).
+
+    Returns
+    -------
+    matplotlib.figure.Figure or matplotlib.axes.Axes
+        The created figure (when `ax` is not given) or the `Axes` instance (otherwise).
+
+    Examples
+    --------
+    >>> import matplotlib.pyplot as plt
+    >>> from plant3dvision.visu.matplotlib import plt_volume
+    >>> from plant3dvision.tasks.voxel_reconstruction import remap_averaging
+    >>> from plant3dvision.tasks.voxel_reconstruction import origin_from_bounding_box
+    >>> from plant3dvision.tasks.voxel_reconstruction import shape_from_bounding_box
+    >>> from plant3dvision.tasks.voxel_reconstruction import camera_metadata_from_colmap
+    >>> from plant3dvision.voxel_cuda import Backprojection
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plantdb.server.core.utils import compute_fileset_matches
+    >>> db = test_database(no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> mask_fs_id = compute_fileset_matches(scan)["Masks"]
+    >>> mask_fs = scan.get_fileset(mask_fs_id)
+    >>> # List of input mask files (2D images) to process
+    >>> mask_files = mask_fs.get_files(query={"channel": "rgb"})
+    >>> mask_fp = {mask.id: mask.path() for mask in mask_files}
+    >>> camera_md = "colmap_camera"  # The camera metadata key in the fileset that provides intrinsic & pose data
+    >>> mask_md = {mask.id: camera_metadata_from_colmap(mask.get_metadata(camera_md)) for mask in mask_files}
+    >>> bounding_box = {"x": [300, 435], "y": [300, 435], "z": [-200, 100]}
+    >>> voxel_size = 0.6
+    >>> shape = shape_from_bounding_box(bounding_box, voxel_size)
+    >>> origin = origin_from_bounding_box(bounding_box)
+    >>> bp = Backprojection(shape, origin, voxel_size, method="averaging", log=True)
+    >>> volume = bp.process_fileset(mask_fp, mask_md, False)
+    >>> volume = remap_averaging(volume)
+    >>> _ = plt_volume(volume, origin=origin, spacing=voxel_size, downsample_factor=3)
+    >>> plt.show()
+    >>> db.disconnect()
+    """
+    dpi = kwargs.pop("dpi", 300)
+
+    vol = np.asarray(vol)
+    if vol.ndim != 3:
+        raise ValueError("Input 'vol' must be a 3D array.")
+    if origin is None:
+        origin = (0.0, 0.0, 0.0)
+    if isinstance(spacing, (int, float)):
+        spacing = (spacing,) * 3
+
+    # Downsample by keeping every `downsample_factor` voxel along each axis.
+    k = int(downsample_factor)
+    if k > 1:
+        vol = vol[::k, ::k, ::k]
+
+    # Opacity transfer / color normalization, following the pyvista reference:
+    # opaque in a band between the 99th percentile and the data maximum.
+    mask = vol > 0
+    if not np.any(mask):
+        # Volume is entirely empty
+        if ax is None:
+            fig, (ax,) = _base_figure()
+            own_fig = True
+        else:
+            own_fig = False
+        if own_fig:
+            _plt_aspect_data(ax)
+            _plt_base_ax(ax)
+        if own_fig and fname:
+            ax.get_figure().savefig(fname, dpi=dpi)
+        return ax.get_figure() if own_fig else ax
+
+    vol_vals = vol[mask]
+    data_min, data_max = float(vol_vals.min()), float(vol_vals.max())
+    # Using a lower percentile for the floor so the plant is visible in sparse volumes
+    lo = np.percentile(vol_vals, kwargs.pop("low_pc", 50))
+    lo = max(data_min, min(lo, data_max))
+    hi = data_max
+
+    # 3D coordinates of only the non-zero voxels, in physical units.
+    dims = np.indices(vol.shape) * np.asarray(spacing).reshape(3, 1, 1, 1)
+    xs, ys, zs = (dims[i] + origin[i] for i in range(3))
+    xs_plot, ys_plot, zs_plot = xs[mask], ys[mask], zs[mask]
+
+    if ax is None:
+        fig, (ax,) = _base_figure()
+        own_fig = True
+    else:
+        own_fig = False
+
+    cmap = plt.get_cmap(kwargs.pop("cmap", "viridis"))
+    norm_vals = np.clip((vol_vals - lo) / (hi - lo), 0.0, 1.0) if hi > lo else np.ones_like(vol_vals)
+    colors = cmap(norm_vals)
+    colors[..., 3] = norm_vals  # alpha ramp: 0 at `lo`, 1 at `hi`
+
+    size = kwargs.pop("size", 0.35)
+    alpha = kwargs.pop("alpha", None)
+    title = kwargs.pop("title", None)
+    sc = ax.scatter(xs_plot.ravel(), ys_plot.ravel(), zs_plot.ravel(),
+                    c=colors.reshape(-1, 4), s=size, alpha=alpha, **kwargs)
+    if own_fig:
+        if title:
+            ax.set_title(title)
+        ax.figure.colorbar(plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(lo, hi)), ax=ax, shrink=0.6)
+        _plt_aspect_data(ax)
+        _plt_base_ax(ax)
+
+    if own_fig and fname:
+        ax.get_figure().savefig(fname, dpi=dpi)
+    return ax.get_figure() if own_fig else ax
 
 
 def plt_point_cloud(pcd, n_pts=4000, ax=None, fname=None, rng_seed=0, **kwargs):
@@ -352,15 +489,18 @@ def plt_point_cloud(pcd, n_pts=4000, ax=None, fname=None, rng_seed=0, **kwargs):
     else:
         own_fig = False
 
+    title = kwargs.pop("title", None)
     ax.scatter(points[:, 0], points[:, 1], points[:, 2],
                s=kwargs.pop("size", 0.8), c=kwargs.pop("color", "#7f7f7f"),
                alpha=kwargs.pop("alpha", 0.85))
     if own_fig:
+        if title:
+            ax.set_title(title)
         _plt_aspect_data(ax, [(points[:, i].min(), points[:, i].max()) for i in range(3)])
         _plt_base_ax(ax)
 
     if own_fig and fname:
-        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300))
     return ax.get_figure() if own_fig else ax
 
 
@@ -431,6 +571,7 @@ def plt_mesh(mesh, max_faces=20000, ax=None, fname=None, rng_seed=0, **kwargs):
     else:
         own_fig = False
 
+    title = kwargs.pop("title", None)
     tris = vertices[triangles]
     poly = Poly3DCollection(tris,
                             facecolors=kwargs.pop("color", "#c9a9e0"),
@@ -439,11 +580,13 @@ def plt_mesh(mesh, max_faces=20000, ax=None, fname=None, rng_seed=0, **kwargs):
                             alpha=kwargs.pop("alpha", 0.85))
     ax.add_collection3d(poly)
     if own_fig:
+        if title:
+            ax.set_title(title)
         _plt_aspect_data(ax, [(vertices[:, i].min(), vertices[:, i].max()) for i in range(3)])
         _plt_base_ax(ax)
 
     if own_fig and fname:
-        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300))
     return ax.get_figure() if own_fig else ax
 
 
@@ -525,14 +668,17 @@ def plt_skeleton(skel, coords_order="xyz", ax=None, fname=None, **kwargs):
                                          colors=kwargs.pop("line_color", "#333333"),
                                          linewidths=kwargs.pop("line_width", 1.0),
                                          alpha=kwargs.pop("line_alpha", 0.9)))
+    title = kwargs.pop("title", None)
     ax.scatter(points[:, 0], points[:, 1], points[:, 2],
                s=kwargs.pop("size", 2), c=kwargs.pop("color", "#111111"))
     if own_fig:
+        if title:
+            ax.set_title(title)
         _plt_aspect_data(ax, [(points[:, i].min(), points[:, i].max()) for i in range(3)])
         _plt_base_ax(ax)
 
     if own_fig and fname:
-        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300))
     return ax.get_figure() if own_fig else ax
 
 
@@ -599,6 +745,7 @@ def plt_treegraph(tree, ax=None, fname=None, **kwargs):
         own_fig = False
 
     sp_, fr_, br_ = gpos[stem_idx], gpos[fruit_idx], gpos[branch_idx]
+    title = kwargs.pop("title", None)
     ax.scatter(sp_[:, 0], sp_[:, 1], sp_[:, 2],
                s=kwargs.pop("stem_size", 5), c=kwargs.pop("stem_color", "#2ca02c"),
                alpha=kwargs.pop("stem_alpha", 0.75), label=kwargs.pop("stem_label", "stem"))
@@ -612,13 +759,15 @@ def plt_treegraph(tree, ax=None, fname=None, **kwargs):
                    marker=kwargs.pop("branch_marker", "o"), edgecolors=kwargs.pop("branch_edgecolors", "black"),
                    linewidths=kwargs.pop("branch_linewidths", 0.6), label=kwargs.pop("branch_label", "branching point"))
     if own_fig:
+        if title:
+            ax.set_title(title)
         _plt_aspect_data(ax, [(gpos[:, i].min(), gpos[:, i].max()) for i in range(3)])
         _plt_base_ax(ax)
     ax.legend(loc=kwargs.pop("legend_loc", "upper left"), fontsize=kwargs.pop("legend_fontsize", 6.5),
               frameon=kwargs.pop("legend_frameon", False), markerscale=kwargs.pop("legend_markerscale", 0.9))
 
     if own_fig and fname:
-        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300))
     return ax.get_figure() if own_fig else ax
 
 def plt_fruit_directions(vectors, origins, label=None, ax=None, fname=None,
@@ -713,6 +862,8 @@ def plt_fruit_directions(vectors, origins, label=None, ax=None, fname=None,
     line_style = {"width": 4}
     if isinstance(line_kwargs, dict):
         line_style.update(line_kwargs)
+    dpi = kwargs.pop("dpi", 300)
+    title = kwargs.pop("title", None)
 
     if ax is None:
         fig, (ax,) = _base_figure()
@@ -730,11 +881,13 @@ def plt_fruit_directions(vectors, origins, label=None, ax=None, fname=None,
                    alpha=marker_style["alpha"], marker=marker_style["marker"],
                    **kwargs)
     if own_fig:
+        if title:
+            ax.set_title(title)
         _plt_aspect_data(ax, [(linepts[:, :, i].min(), linepts[:, :, i].max()) for i in range(3)])
         _plt_base_ax(ax)
     ax.legend(loc=kwargs.pop("legend_loc", "upper left"), fontsize=kwargs.pop("legend_fontsize", 6.5),
               frameon=kwargs.pop("legend_frameon", False), markerscale=kwargs.pop("legend_markerscale", 0.9))
 
     if own_fig and fname:
-        ax.get_figure().savefig(fname, dpi=kwargs.pop("dpi", 300), bbox_inches="tight")
+        ax.get_figure().savefig(fname, dpi=dpi)
     return ax.get_figure() if own_fig else ax
