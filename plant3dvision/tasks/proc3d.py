@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+import os
+import tempfile
+
 import luigi
 import numpy as np
 import open3d as o3d
@@ -19,6 +22,15 @@ from romitask.log import get_logger
 from skeleton_refinement.stochastic_registration import knn_mst
 
 logger = get_logger(__name__)
+
+
+def _save_snapshot(self, file_id, renderer, *args, **kwargs):
+    """Render `*args` with `renderer` and persist a high-res PNG into the output fileset."""
+    file = self.output_file(file_id=file_id, create=True)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        path = os.path.join(tmp_dir, f"{file_id}.png")
+        renderer(*args, fname=path, **kwargs)
+        file.import_file(path)
 
 
 class PointCloud(RomiTask):
@@ -275,6 +287,10 @@ class PointCloud(RomiTask):
         else:
             # Process multiple class volumes and combine them into a single point cloud
             self.run_multiclass(self.labels)
+
+        from plant3dvision.visu.matplotlib import plt_point_cloud
+        _save_snapshot(self, "PointCloud_snapshot", plt_point_cloud, io.read_point_cloud(self.output_file()),
+                       title=f"{self.get_task_family()} - {self.scan_id}")
 
 
 class SegmentedPointCloud(RomiTask):
@@ -569,6 +585,10 @@ class TriangleMesh(RomiTask):
             out.remove_triangles_by_mask(triangles_to_remove)
 
         io.write_triangle_mesh(self.output_file(create=True), out)
+
+        from plant3dvision.visu.matplotlib import plt_mesh
+        _save_snapshot(self, "TriangleMesh_snapshot", plt_mesh, out,
+                       title=f"{self.get_task_family()} - {self.scan_id}")
 
 
 class ClusteredMesh(RomiTask):
@@ -891,6 +911,10 @@ class CurveSkeleton(RomiTask):
 
         # Save the skeleton data (points and lines) as JSON file
         io.write_json(self.output_file(create=True), out)
+
+        from plant3dvision.visu.matplotlib import plt_skeleton
+        _save_snapshot(self, "CurveSkeleton_snapshot", plt_skeleton, out,
+                       title=f"{self.get_task_family()} - {self.scan_id}")
 
 
 class RefineSkeleton(RomiTask):

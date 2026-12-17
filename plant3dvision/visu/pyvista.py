@@ -264,6 +264,64 @@ def skeleton_graph_to_polydata(skel: dict, coords_order: str = 'xyz') -> pv.Poly
     return pv.PolyData(points, lines=lines)
 
 
+def treegraph_to_polydata(tree) -> pv.PolyData:
+    """Convert a segmented tree graph into a `pyvista.PolyData` object.
+
+    Parameters
+    ----------
+    tree : networkx.Graph
+        The tree graph to convert. Nodes must carry a ``"position"`` attribute
+        and an optional ``"labels"`` list (with entries such as ``"stem"``,
+        ``"node"`` or ``"fruit"``).
+
+    Returns
+    -------
+    pyvista.PolyData
+        PolyData containing all tree vertices, poly-line cells for the edges and
+        a ``"label"`` point data array tagging each node type.
+
+    Examples
+    --------
+    >>> from plant3dvision.visu.pyvista import treegraph_to_polydata
+    >>> from plantdb.commons.io import read_graph
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plantdb.server.core.utils import compute_fileset_matches
+    >>> db = test_database(no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> tree_fs_id = compute_fileset_matches(scan)["TreeGraph"]
+    >>> tree_fs = scan.get_fileset(tree_fs_id)
+    >>> tree = read_graph(tree_fs.get_file('TreeGraph'))
+    >>> pd = treegraph_to_polydata(tree)
+    >>> import pyvista as pv
+    >>> plotter = pv.Plotter()
+    >>> _ = plotter.add_mesh(pd, color='tomato', line_width=2)
+    >>> _ = plotter.show_grid()
+    >>> plotter.show()
+    """
+    nodes = list(tree.nodes(data=True))
+    positions = np.asarray([d["position"] for _, d in nodes], dtype=np.float64)
+    node_to_idx = {n: i for i, (n, _) in enumerate(nodes)}
+
+    labels = []
+    for _, d in nodes:
+        label = d.get("labels", [])
+        if "fruit" in label:
+            labels.append("fruit")
+        elif "node" in label:
+            labels.append("branching_point")
+        else:
+            labels.append("stem")
+
+    lines = []
+    for u, v in tree.edges():
+        lines.extend([2, node_to_idx[u], node_to_idx[v]])
+
+    poly = pv.PolyData(positions, lines=lines)
+    poly.point_data["label"] = np.asarray(labels)
+    return poly
+
+
 def plot_image_and_volume(image, volume, **kwargs):
     """Visualize a 2‑D RGB image together with a 3‑D volumetric reconstruction.
 
@@ -686,6 +744,76 @@ def plot_skeleton(skel: dict, **kwargs) -> None:
 
     plotter.show_grid()
     # Screenshot handling (mirrors the pattern used in other helpers)
+    if kwargs.get('fname'):
+        plotter.off_screen = True
+        plotter.screenshot(kwargs['fname'], scale=kwargs.get('scale', 1.0))
+        plotter.close()
+    else:
+        plotter.show()
+
+
+def plot_tree_graph(tree, **kwargs):
+    """Visualize a segmented tree graph using PyVista.
+
+    Parameters
+    ----------
+    tree : networkx.Graph
+        The tree graph to render.
+    with_branching_point : bool, optional
+        Whether to also render the branching points as spheres, default to `True`.
+    **kwargs
+        Additional keyword arguments passed to ``plotter.add_mesh`` such as
+        ``color``, ``line_width``, ``opacity`` or ``render_lines_as_tubes``.
+        They are also forwarded to the optional screenshot handling (``fname``
+        and ``scale``).
+
+    Examples
+    --------
+    >>> from plant3dvision.visu.pyvista import plot_tree_graph
+    >>> from plantdb.commons.io import read_graph
+    >>> from plantdb.commons.test_database import test_database
+    >>> from plantdb.server.core.utils import compute_fileset_matches
+    >>> db = test_database(no_auth=True)
+    >>> db.connect()
+    >>> scan = db.get_scan("real_plant_analyzed")
+    >>> tree_fs_id = compute_fileset_matches(scan)["TreeGraph"]
+    >>> tree_fs = scan.get_fileset(tree_fs_id)
+    >>> tree = read_graph(tree_fs.get_file('TreeGraph'))
+    >>> plot_tree_graph(tree)
+    >>> db.disconnect()
+    """
+    poly = treegraph_to_polydata(tree)
+    with_branching_point = kwargs.pop('with_branching_point', True)
+
+    plotter = pv.Plotter()
+    mesh_kwargs = dict(
+        line_width=kwargs.pop('line_width', 5),
+        opacity=kwargs.pop('opacity', 1.0),
+        render_lines_as_tubes=kwargs.pop('render_lines_as_tubes', True),
+    )
+    mesh_kwargs.update(kwargs)
+    colors = kwargs.pop('colors', {'stem': '#2ca02c', 'fruit': '#d62728'})
+
+    labels = np.unique(poly.point_data["label"])
+    for label in labels:
+        if label == "branching_point":
+            continue
+        indices = np.where(poly.point_data["label"] == label)[0]
+        sub = poly.extract_points(indices)
+        plotter.add_mesh(sub, color=colors.get(label, 'white'), **mesh_kwargs)
+
+    if with_branching_point:
+        idx = np.where(poly.point_data["label"] == "branching_point")[0]
+        if idx.size > 0:
+            branch_pd = pv.PolyData(poly.points[idx])
+            plotter.add_mesh(branch_pd,
+                             color=kwargs.pop('branch_color', '#1f77b4'),
+                             style="points",
+                             render_points_as_spheres=True,
+                             point_size=kwargs.pop('point_size', 10),
+                             opacity=mesh_kwargs['opacity'])
+
+    plotter.show_grid()
     if kwargs.get('fname'):
         plotter.off_screen = True
         plotter.screenshot(kwargs['fname'], scale=kwargs.get('scale', 1.0))
