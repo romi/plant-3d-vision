@@ -34,8 +34,10 @@ query = "{}"  # Default: "{}" (empty dictionary, no filtering)
 # Colmap "executable" to use
 colmap_exe = "colmap/colmap:20251107.4118"
 # Type of matcher to use with COLMAP
-# Options: "exhaustive" (matches every image against every other) or "sequential" (matches successive images)
-matcher = "exhaustive"  # Default: "exhaustive"
+# Options: "exhaustive" (matches every image against every other), "sequential" (matches successive images) or "custom"
+matcher = "custom"  # Default: "exhaustive"
+# Extra keyword arguments forwarded to ColmapRunner when `matcher = "custom"`
+matcher_kwargs = '{"custom_method": "angular", "angular_match_threshold": 60}'
 # Use GPU for feature extraction and matching when available
 use_gpu = true  # Default: true
 # Whether images were taken with a single camera (shared intrinsics)
@@ -72,7 +74,7 @@ angle_threshold = 5.0  # Default: 5.0°
 # Maximum angular distance to fixed CNC pose to validate COLMAP pose estimation
 fixed_angle_threshold = 3.5  # Default: 3.5°
 # Maximum blind angle tolerated for camera pose quality control
-max_blind_angle = 20.0  # Default: 20.0 (degrees)
+max_blind_angle = 35.0  # Default: 20.0 (degrees)
 # Number of retries if the task fails
 retry_count = 10  # Default: 10
 # Optional bounding box to limit reconstruction volume

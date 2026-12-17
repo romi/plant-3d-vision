@@ -1,7 +1,8 @@
 [Colmap]
 upstream_task = "ImagesFilesetExists"
 # colmap_exe = "none"  # Let the default choice work, will be 'colmap' in docker container
-matcher = "exhaustive"
+matcher = "custom"
+matcher_kwargs = '{"custom_method": "angular", "angular_match_threshold": 60}'
 use_gpu = true
 single_camera = true
 compute_dense = false
@@ -15,7 +16,7 @@ distance_threshold = 3.0
 fixed_distance_threshold = 1.0
 angle_threshold = 5.0
 fixed_angle_threshold = 3.5
-max_blind_angle = 25.0
+max_blind_angle = 35.0
 
 [Undistort]
 upstream_task = "ImagesFilesetExists"

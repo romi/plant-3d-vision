@@ -1448,6 +1448,16 @@ class ColmapRunner(object):
         self.dense_dir.mkdir(parents=True, exist_ok=True)
         return image_names
 
+    def _pose_metadata_key(self) -> str:
+        """Return the metadata key holding ``[x, y, z, pan, tilt, roll]`` for each image."""
+        exact_poses = all([f.get_metadata('pose', default=None) is not None for f in self.image_files])
+        if self.use_calibration:
+            return 'calibrated_pose'  # usage of a previous ``ExtrinsicCalibration``
+        elif exact_poses:
+            return 'pose'  # ``VirtualScan`` case
+        else:
+            return 'approximate_pose'  # ``CalibrationScan`` & ``Scan`` cases
+
     def _init_poses(self, excluded_ids: list[str] | None = None):
         """Initialize the ``poses.txt`` file for COLMAP.
 
@@ -1465,18 +1475,11 @@ class ColmapRunner(object):
         You may use the ``Voxels`` task directly.
 
         """
-        # - Search if "exact poses" can be found in all 'images' fileset metadata:
-        exact_poses = all([f.get_metadata('pose', default=None) is not None for f in self.image_files])
-
         # - Defines "where" (which metadata) to get the "camera pose" from:
-        if self.use_calibration:
-            pose_md = 'calibrated_pose'  # usage of a previous ``ExtrinsicCalibration``
-        elif exact_poses:
-            pose_md = 'pose'  # ``VirtualScan`` case
+        pose_md = self._pose_metadata_key()
+        if pose_md == 'pose':
             logger.info(f"You are using a set of images with 'exact poses'!")
             logger.info(f"There is no need to perform the 'Colmap' task, use the 'Voxel' task directly!")
-        else:
-            pose_md = 'approximate_pose'  # ``CalibrationScan`` & ``Scan`` cases
 
         if excluded_ids is None:
             excluded_ids = []
@@ -1902,9 +1905,18 @@ class ColmapRunner(object):
             if self.custom_method == "circular":
                 pairs = circular_match_pairs(images, window=self.circular_match_window)
             else:
-                angular_step = 360. / len(images)
-                pairs = angular_match_pairs([(img, angular_step*i) for i, img in enumerate(images)],
-                                            angle_threshold=self.angular_match_threshold)
+                pose_md = self._pose_metadata_key()
+                missing = [im_f.id for im_f in self.image_files
+                           if im_f.get_metadata(pose_md, default=None) is None]
+                if missing:
+                    logger.warning(f"Missing '{pose_md}' metadata for {len(missing)} image files, "
+                                   f"falling back to uniform angular spacing!")
+                    angular_step = 360. / len(images)
+                    images = [(img, angular_step * i) for i, img in enumerate(images)]
+                else:
+                    images = [(im_f.path().name, im_f.get_metadata(pose_md)[3])
+                              for im_f in self.image_files]
+                pairs = angular_match_pairs(images, angle_threshold=self.angular_match_threshold)
 
             match_list_path = f'{self.colmap_workdir}/match_list.txt'
             write_match_list(pairs, match_list_path)
