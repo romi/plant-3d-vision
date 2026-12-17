@@ -367,7 +367,7 @@ def plot_pointcloud_with_bbox(
     plt.tight_layout()
 
     if save_path:
-        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        plt.savefig(save_path, dpi=300)
     else:
         plt.show()
 
@@ -526,7 +526,7 @@ def plot_pointcloud_with_clusters(
     plt.tight_layout()
 
     if save_path:
-        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        plt.savefig(save_path, dpi=300)
     else:
         plt.show()
 
@@ -980,6 +980,20 @@ class Voxels(RomiTask):
         vol = self._remap(vol)
         io.write_volume(outfile, vol)
         outfile.set_metadata(md)
+        self._save_volume_snapshot(vol, label, md)
+
+    def _save_volume_snapshot(self, vol, label, md):
+        """Render a high-res 3D snapshot of the voxel volume into the output fileset."""
+        from plant3dvision.visu.matplotlib import plt_volume
+        file_id = f"Voxels_snapshot{'_' + str(label) if label is not None else ''}"
+        file = self.output_file(file_id=file_id, create=True)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = os.path.join(tmp_dir, f"{file_id}.png")
+            plt_volume(vol, origin=md["origin"], spacing=md["voxel_size"],
+                       downsample_factor=3,
+                       title=f"{self.get_task_family()} - {self.scan_id}",
+                       fname=path, dpi=300)
+            file.import_file(path)
 
     def run(self):
         """Main processing workflow to generate a voxel volume from input mask files.

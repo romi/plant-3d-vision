@@ -6,6 +6,7 @@ import open3d as o3d
 
 from plant3dvision.tasks.proc3d import CurveSkeleton
 from plant3dvision.tasks.proc3d import PointCloud
+from plant3dvision.tasks.proc3d import _save_snapshot
 from plantdb.commons import io
 from romitask import RomiTask
 from romitask.log import get_logger
@@ -81,6 +82,10 @@ class TreeGraph(RomiTask):
             raise NotImplementedError(f"No implementation to compute `{task_name}` from `{uptask_name}`.")
 
         io.write_graph(self.output_file(create=True), t)
+
+        from plant3dvision.visu.matplotlib import plt_treegraph
+        _save_snapshot(self, "TreeGraph_snapshot", plt_treegraph, t,
+                       title=f"{self.get_task_family()} - {self.scan_id}")
         return
 
 
@@ -180,8 +185,8 @@ class AnglesAndInternodes(RomiTask):
 
         # Calculate directions and measurements
         dirs = compute_stem_and_fruit_directions(tree,
-                                               max_node_dist=float(self.node_sampling_dist),
-                                               min_fruit_length=float(self.min_fruit_size))
+                                                 max_node_dist=float(self.node_sampling_dist),
+                                                 min_fruit_length=float(self.min_fruit_size))
         fruit_dirs, stem_dirs, bp_coords, fruit_pts = dirs
 
         # Compute angles and internodes from the directions
@@ -192,16 +197,33 @@ class AnglesAndInternodes(RomiTask):
         # Save fruit directions to JSON
         fruit_dir_file = self.output_file("fruit_direction", create=True)
         io.write_json(fruit_dir_file,
-                     {'fruit_dirs': {i: list(dirs) for i, dirs in enumerate(fruit_dirs)},
-                      'bp_coords': {i: list(coords) for i, coords in enumerate(bp_coords)}}
-                     )
+                      {'fruit_dirs': {i: list(dirs) for i, dirs in enumerate(fruit_dirs)},
+                       'bp_coords': {i: list(coords) for i, coords in enumerate(bp_coords)}}
+                      )
 
         # Save stem directions to JSON
         stem_dir_file = self.output_file("stem_direction", create=True)
         io.write_json(stem_dir_file,
-                     {'stem_dirs': {i: list(dirs) for i, dirs in enumerate(stem_dirs)},
-                      'bp_coords': {i: list(coords) for i, coords in enumerate(bp_coords)}}
-                     )
+                      {'stem_dirs': {i: list(dirs) for i, dirs in enumerate(stem_dirs)},
+                       'bp_coords': {i: list(coords) for i, coords in enumerate(bp_coords)}}
+                      )
+
+        # Snapshot the fruit directions overlaid on the tree graph (as in the docstring):
+        import os
+        import tempfile
+        from plant3dvision.visu.matplotlib import _base_figure, _plt_aspect_data
+        from plant3dvision.visu.matplotlib import plt_fruit_directions, plt_treegraph
+        file = self.output_file("fruit_direction_snapshot", create=True)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = os.path.join(tmp_dir, "fruit_direction_snapshot.png")
+            title = f"{self.get_task_family()} - {self.scan_id}"
+            fig, (ax,) = _base_figure()
+            ax.set_title(title)
+            _ = plt_treegraph(tree, ax=ax)
+            _ = plt_fruit_directions(fruit_dirs, bp_coords, ax=ax)
+            _ = _plt_aspect_data(ax)
+            fig.savefig(path)
+            file.import_file(path)
         return measures
 
     def measures_from_clustered_mesh(self):
