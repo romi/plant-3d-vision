@@ -30,7 +30,7 @@ def run_task(task, dataset, config="", timeout=600):
     if os.getenv('PYOPENCL_CTX') == None:
         os.environ["PYOPENCL_CTX"] = '0'
 
-    command = ["romi_run_task", "--config", config, task, dataset, "--no-auth"]
+    command = ["romi_run_task", "--config", config, task, dataset]
     print("Executing: " + " ".join(command))
     process = subprocess.run(command, universal_newlines=True,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
