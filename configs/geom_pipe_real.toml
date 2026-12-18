@@ -1,7 +1,9 @@
 [Colmap]
 # Type of matcher to use with COLMAP
-# Options: "exhaustive" (matches every image against every other) or "sequential" (matches successive images)
-matcher = "exhaustive"  # Default: "exhaustive"
+# Options: "exhaustive" (matches every image against every other), "sequential" (matches successive images) or "custom"
+matcher = "custom"  # Default: "exhaustive"
+# Keyword arguments forwarded to ColmapRunner when `matcher = "custom"`
+matcher_kwargs = '{"custom_method": "angular", "angular_match_threshold": 60}'
 # Camera model to use for reconstruction
 # Options: "SIMPLE_RADIAL", "RADIAL", "OPENCV"
 camera_model = "SIMPLE_RADIAL"  # Default: "SIMPLE_RADIAL"
@@ -14,7 +16,7 @@ mad_factor = 3.0
 # List of metrics to use to detect the outliers using the MAD method.
 metrics = '["xy", "z", "pan"]'
 # Maximum blind angle tolerated for camera pose quality control
-max_blind_angle = 20.0  # Default: 20.0 (degrees)
+max_blind_angle = 35.0  # Default: 20.0 (degrees)
 # Number of retries if the task fails
 retry_count = 10  # Default: 10
 

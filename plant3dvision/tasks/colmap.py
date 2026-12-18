@@ -755,9 +755,11 @@ class Colmap(RomiTask):
         Defaults to NO bounding-box.
     cli_args : luigi.DictParameter, optional
         Dictionary of arguments to pass to colmap command lines, empty by default.
-    circular_match_window : luigi.IntParameter
-        Number of neighbors to match on each side when manually defining image pairs for circular
-        sequential matching. Used when `matcher='custom'`. Defaults to ``2``.
+    matcher_kwargs : luigi.DictParameter, optional
+        Extra keyword arguments forwarded to ``ColmapRunner`` when `matcher='custom'`.
+        May include ``custom_method`` ('angular' or 'circular'), ``angular_match_threshold`` and
+        ``circular_match_window`` (number of neighbors to match on each side for circular matching).
+        Empty by default.
     intrinsic_calibration_scan_id : luigi.Parameter, optional
         If set, get the intrinsic camera parameters from this scan dataset.
         These intrinsic parameters will be set in COLMAP ``feature_extractor`` and will not be refined by ``mapper``.
@@ -843,7 +845,7 @@ class Colmap(RomiTask):
     camera_model = luigi.Parameter(default="SIMPLE_RADIAL")
     bounding_box = luigi.DictParameter(default={})
     cli_args = luigi.DictParameter(default={})
-    circular_match_window = luigi.IntParameter(default=2)
+    matcher_kwargs = luigi.DictParameter(default={})
 
     intrinsic_calibration_scan_id = luigi.Parameter(default="")
     extrinsic_calibration_scan_id = luigi.Parameter(default="")
@@ -1079,8 +1081,8 @@ class Colmap(RomiTask):
             bounding_box=bounding_box,
             multiple_cameras=not self.single_camera,
             colmap_exe=str(self.colmap_exe),
-            circular_match_window=self.circular_match_window,
-            no_final_clean_up=bool(self.no_final_clean_up)
+            no_final_clean_up=bool(self.no_final_clean_up),
+            **dict(self.matcher_kwargs)
         )
 
         # Perform reconstruction and get results
