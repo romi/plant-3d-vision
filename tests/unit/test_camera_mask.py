@@ -41,9 +41,13 @@ class TestCameraNameFromFilename(unittest.TestCase):
 
 class TestMasksCameraSettings(unittest.TestCase):
 
+    # Any explicit scan_id avoids romitask's ScanConfiguration() lookup, so these
+    # pure-helper tests need no FSDB (and no global-db side effects across tests).
+    SCAN_ID = "myscan_001"
+
     def test_globals_without_overrides(self):
         """A dataset without ``[Masks.camera.*]`` uses the global values."""
-        task = Masks(parameters=[0.2, 1, 0.1])
+        task = Masks(parameters=[0.2, 1, 0.1], scan_id=self.SCAN_ID)
         cam_name, settings = task._settings_for(_FakeFile("picamera1-00001.jpg"))
         assert cam_name == "picamera1"
         assert settings["min_threshold"] == task.min_threshold
@@ -52,7 +56,7 @@ class TestMasksCameraSettings(unittest.TestCase):
 
     def test_override_merges_over_globals(self):
         """Only the overridden keys change, the others keep their global values."""
-        task = Masks(parameters=[0.2, 1, 0.1],
+        task = Masks(parameters=[0.2, 1, 0.1], scan_id=self.SCAN_ID,
                      camera={"picamera1": {"min_threshold": 0.5, "method": "excess_green",
                                            "parameters": "[0.1, 1, 0.3]"}})
         cam_name, settings = task._settings_for(_FakeFile("picamera1-00001.jpg"))
@@ -64,7 +68,7 @@ class TestMasksCameraSettings(unittest.TestCase):
 
     def test_other_camera_and_legacy_names_use_globals(self):
         """Cameras not listed, and legacy filenames, are not affected by overrides."""
-        task = Masks(camera={"picamera1": {"min_threshold": 0.5}})
+        task = Masks(camera={"picamera1": {"min_threshold": 0.5}}, scan_id=self.SCAN_ID)
         _, settings = task._settings_for(_FakeFile("picamera2-00001.jpg"))
         assert settings["min_threshold"] == task.min_threshold
         cam_name, settings = task._settings_for(_FakeFile("00001_rgb.png"))
@@ -74,18 +78,18 @@ class TestMasksCameraSettings(unittest.TestCase):
     def test_validate_camera_config(self):
         """Valid overrides pass, unknown parameters and invalid choices raise."""
         Masks(camera={"picamera1": {"min_threshold": 0.5, "sigma": 0.0,
-                                    "method": "ltle", "half_length": 3}}
-              )._validate_camera_config()
+                                    "method": "ltle", "half_length": 3}},
+              scan_id=self.SCAN_ID)._validate_camera_config()
         with self.assertRaises(ValueError):
-            Masks(camera={"picamera1": {"tshrehold": 0.5}})._validate_camera_config()
+            Masks(camera={"picamera1": {"tshrehold": 0.5}}, scan_id=self.SCAN_ID)._validate_camera_config()
         with self.assertRaises(ValueError):
-            Masks(camera={"picamera1": {"method": "otsu"}})._validate_camera_config()
+            Masks(camera={"picamera1": {"method": "otsu"}}, scan_id=self.SCAN_ID)._validate_camera_config()
         with self.assertRaises(ValueError):
-            Masks(camera={"picamera1": {"colorspace": "LAB"}})._validate_camera_config()
+            Masks(camera={"picamera1": {"colorspace": "LAB"}}, scan_id=self.SCAN_ID)._validate_camera_config()
 
     def test_f_raw_uses_resolved_settings(self):
         """The filter dispatch follows the resolved settings, not the task parameters."""
-        task = Masks(method="linear")
+        task = Masks(method="linear", scan_id=self.SCAN_ID)
         _, settings = task._settings_for(_FakeFile("picamera1-00001.jpg"))
         img = np.zeros((1, 2, 3))
         img[0, 0] = [0., 1., 0.]

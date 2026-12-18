@@ -74,9 +74,13 @@ class TestFilesetTarget(DummyDBTestCase):
 class TestRomiTask(DummyDBTestCase):
 
     def test_TouchFileTask(self):
-        ScanConfiguration.db = self.db
-        ScanConfiguration.scan = self.db.get_scan("myscan_001")
-        task = TouchFileTask()
+        scan = self.db.get_scan("myscan_001")
+        # ``RomiTask.output()`` resolves the scan through romitask's module-global
+        # ``db`` (only populated by ``ScanParameter.parse`` at config time). Ensure
+        # it points at this test's database regardless of earlier test ordering.
+        import romitask.task as romitask_task
+        romitask_task.db = self.db
+        task = TouchFileTask(scan_id=scan.id)
         self.assertFalse(task.complete())
         luigi.build(tasks=[task], local_scheduler=True)
         self.assertTrue(task.complete())
