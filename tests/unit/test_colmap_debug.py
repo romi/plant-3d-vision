@@ -102,24 +102,24 @@ class TestColmapDebug(FSDBTestCase):
             no_final_clean_up=True,
         )
         try:
-            import subprocess
             runner.feature_extractor()
             # Re-run feature extraction directly to capture colmap's glog output
-            # (keypoint counts, CUDA errors), which the runner discards on success:
-            for label, method, extra in [
+            # (keypoint counts, CUDA errors), which the runner discards on success.
+            # Dispatch through the runner so the executable resolves to the local
+            # 'colmap' binary or the DEFAULT_COLMAP docker image as appropriate
+            # (a bare `colmap` subprocess fails on dev machines without a local build):
+            for label, method, args, cli_args in [
                 ("feature_extractor", "feature_extractor",
-                 ["--ImageReader.single_camera", "1", "--FeatureExtraction.use_gpu", "1"]),
+                 ["--database_path", f"{runner.colmap_workdir}/database.db",
+                  "--image_path", f"{runner.colmap_workdir}/images"],
+                 {"--ImageReader.single_camera": "1", "--FeatureExtraction.use_gpu": "1"}),
                 ("exhaustive_matcher", "exhaustive_matcher",
-                 ["--FeatureMatching.use_gpu", "1"]),
+                 ["--database_path", f"{runner.colmap_workdir}/database.db"],
+                 {"--FeatureMatching.use_gpu": "1"}),
             ]:
-                cmd = ["colmap", method,
-                       "--database_path", f"{runner.colmap_workdir}/database.db",
-                       "--image_path", f"{runner.colmap_workdir}/images",
-                       *extra]
-                res = subprocess.run(cmd, capture_output=True, text=True)
-                print(f"\n=== {label} rc={res.returncode} ===")
-                print("STDOUT:\n", res.stdout[-4000:])
-                print("STDERR:\n", res.stderr[-4000:])
+                print(f"\n=== {label} (via {runner.colmap_exe}) ===")
+                out = runner._colmap_cmd(method, args, cli_args, to_log=False)
+                print(out[-4000:])
         finally:
             runner.clean_up()
 
