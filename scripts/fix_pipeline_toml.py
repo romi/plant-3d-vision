@@ -37,15 +37,22 @@ python fix_pipeline_toml.py /data/FSDB \
     --user admin --password secret
 ```
 
-### Run against a database without authentication (testing mode)
+### Run against a database without authentication (default, for development)
 
 ```shell
-python fix_pipeline_toml.py /data/FSDB --no-auth
+python fix_pipeline_toml.py /data/FSDB
+```
+
+To require authentication, set `ROMI_DB_NOAUTH=0`:
+
+```shell
+python fix_pipeline_toml.py /data/FSDB --user admin --password secret
 ```
 
 """
 
 import fnmatch
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -216,8 +223,12 @@ def _save(toml_path: Path, toml_dict: dict) -> None:
         toml.dump(toml_dict, f)
 
 
-def database_directory(path, scan_patterns, db_user, db_password, no_auth, no_backup):
+def database_directory(path, scan_patterns, db_user, db_password, no_backup):
     # Initialise the database
+    # Use the no-authentication FSDB session manager unless explicit credentials are supplied
+    no_auth = os.getenv("ROMI_DB_NOAUTH", "1") != "0"
+    if not (no_auth or (db_user and db_password)):
+        raise ValueError("Authentication is required, provide both --user and --password.")
     db = FSDB(path, no_auth=no_auth)
     db.connect()
 
@@ -226,7 +237,7 @@ def database_directory(path, scan_patterns, db_user, db_password, no_auth, no_ba
             success = db.login(db_user, db_password)
             assert success is not None
         except AssertionError:
-            raise ValueError("Missing login credentials or use `--no-auth` option.")
+            raise ValueError("Missing login credentials.")
 
     # Resolve scan selection
     selected_scans = []
@@ -269,15 +280,12 @@ def config_directory(toml_path: Path, no_backup) -> None:
               help='FSDB username.')
 @optgroup.option('-p', '--password', default='guest',
               help='FSDB password.')
-@optgroup.option('--no-auth', is_flag=True, default=False,
-              help="Use a database with automatic 'admin' user log in, for testing purposes only.")
 def main(
         path: Path,
         scan_patterns: tuple[str, ...],
         no_backup: bool,
         db_user: str,
         db_password: str,
-        no_auth: bool,
 ) -> None:
     """
     Fix old TOML configuration files.
@@ -301,7 +309,7 @@ def main(
     if path.is_file() and path.suffix == '.toml':
         _fix_toml(path, no_backup)
     elif path.is_dir() and MARKER_FILE_NAME in path.iterdir():
-        database_directory(path, scan_patterns, db_user, db_password, no_auth, no_backup)
+        database_directory(path, scan_patterns, db_user, db_password, no_backup)
     else:
         config_directory(path, no_backup)
 
