@@ -276,6 +276,11 @@ You can manage the service using these commands:
 
 ## Install from sources
 
+> **Authentication**: when running from sources for development, the database is used in
+> **no‑authentication mode by default**, so you do not need to log in. To require authentication,
+> set the `ROMI_DB_NOAUTH=0` environment variable. The distributed Docker image enables
+> authentication by default for production use.
+
 ### System Requirements
 
 Let's first install some useful tools like `git`, `curl`, `wget` & `nano`:

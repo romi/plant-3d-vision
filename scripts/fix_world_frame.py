@@ -24,23 +24,20 @@ making downstream processing pipelines aligned a standard world‑axis orientati
 ### Fix the world frame, updating all scans in the `/data/ROMI/` folder
 
 ```bash
-python fix_world_frame.py /data/ROMI/ --no-auth
+python fix_world_frame.py /data/ROMI/
 ```
 
 ### Fix the world frame, updating only scans from March 2023
 
 ```bash
-python fix_world_frame.py /data/ROMI/ --scan "2023-03-*" --no-auth
+python fix_world_frame.py /data/ROMI/ --scan "2023-03-*"
 ```
 """
 
 import fnmatch
+import os
 
 import click
-import toml
-from toml import TomlDecodeError
-from typing import Any, Dict
-
 from plantdb.commons.fsdb.core import FSDB
 from plantdb.commons.fsdb.core import File
 from plantdb.commons.fsdb.core import Scan
@@ -158,8 +155,6 @@ def correct_pan(image_f: File, offset: float | int) -> None:
               help='FSDB username (optional).')
 @click.option('-p', '--password', 'db_password', default='guest',
               help='FSDB password (optional).')
-@click.option('--no-auth', default=False, is_flag=True,
-              help="Use a database with automatic 'admin' user log in, for local database or testing purposes.")
 @click.option("--no-z", default=False, is_flag=True,
               help="Do not correct negative z values.")
 @click.option("--no-pan", default=False, is_flag=True,
@@ -169,7 +164,6 @@ def main(
         scan_patterns: tuple[str, ...],
         db_user: str,
         db_password: str,
-        no_auth: bool,
         no_z: bool,
         no_pan: bool,
 ) -> None:
@@ -178,8 +172,10 @@ def main(
     It enforces a negative *z* coordinate for every image pose and re‑aligns pan angles so they start at 0°,
     making downstream processing pipelines aligned a standard world‑axis orientation.
     """
+    # Use the no-authentication FSDB session manager unless credentials are supplied
+    no_auth = os.getenv("ROMI_DB_NOAUTH", "1") != "0"
     if not (no_auth or (db_user and db_password)):
-        raise click.UsageError("Requires using either the --no-auth flag or using both --user and --password")
+        raise click.UsageError("Authentication is required, provide both --user and --password.")
 
     # Initialize the database
     db = FSDB(db_path, no_auth=no_auth)
@@ -223,7 +219,8 @@ def main(
             if not no_pan: correct_pan(image_f, offset)  # normalize pan angles
 
     click.echo("All done!")
-    click.echo(f"If you intend to reuse them, remember to edit the `Voxels.bounding_box` z-axis values in the backed-up `pipeline.toml` file for these scans: {', '.join(scan_with_pipe_cfg)}")
+    click.echo(
+        f"If you intend to reuse them, remember to edit the `Voxels.bounding_box` z-axis values in the backed-up `pipeline.toml` file for these scans: {', '.join(scan_with_pipe_cfg)}")
     db.disconnect()
 
 
